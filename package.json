@@ -18,6 +18,7 @@
     "e2e:report": "playwright show-report e2e/playwright-report",
     "e2e:typecheck": "tsc -p e2e/tsconfig.json",
     "e2e:install-browsers": "playwright install chromium",
+    "e2e:qase": "cross-env QASE_MODE=testops playwright test -c e2e --project=chromium",
     "postbuild": "node postbuild.js",
     "prebuild": "node prebuild.js",
     "run:all": "node node_modules/@angular-architects/module-federation/src/server/mf-dev-server.js"
@@ -56,6 +57,7 @@
     "@playwright/test": "1.60.0",
     "@types/jasmine": "~5.1.13",
     "archiver": "^7.0.1",
+    "cross-env": "^10.1.0",
     "jasmine-core": "~4.6.0",
     "karma": "~6.4.0",
     "karma-chrome-launcher": "~3.2.0",
@@ -63,6 +65,7 @@
     "karma-jasmine": "~5.1.0",
     "karma-jasmine-html-reporter": "~2.1.0",
     "ngx-build-plus": "^18.0.0",
+    "playwright-qase-reporter": "^2.8.1",
     "prettier": "^3.7.4",
     "typescript": "^5.5.4",
     "webpack": "^5.88.2",

@@ -7,11 +7,17 @@ test.describe('Full Regression > Option 1 > Stack + BrowZine Link > Article Reco
     await addon.mockApis();
   });
 
-  test('stack-plus-browzine renders the stacked options', async ({ addon }) => {
-    await addon.useConfig(SCENARIOS.stackPlusBrowzineBase);
-    await addon.gotoRecord();
+  test(
+    'User can view the stack-plus-browzine layout, and the stacked options are rendered on an article record',
+    {
+      annotation: { type: 'QaseID', description: '150' },
+    },
+    async ({ addon }) => {
+      await addon.useConfig(SCENARIOS.stackPlusBrowzineBase);
+      await addon.gotoRecord();
 
-    await expect(addon.stackContainer).toBeVisible();
-    await expect(addon.noStackContainer).toHaveCount(0);
-  });
+      await expect(addon.stackContainer).toBeVisible();
+      await expect(addon.noStackContainer).toHaveCount(0);
+    }
+  );
 });

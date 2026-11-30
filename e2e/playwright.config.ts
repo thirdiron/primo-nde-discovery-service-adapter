@@ -22,7 +22,38 @@ export default defineConfig({
   expect: { timeout: 15_000 },
   forbidOnly: isCI,
   retries: isCI ? 1 : 0,
-  reporter: [['list'], ['html', { open: 'never', outputFolder: 'playwright-report' }]],
+  reporter: [
+    ['list'],
+    ['html', { open: 'never', outputFolder: 'playwright-report' }],
+    [
+      'playwright-qase-reporter',
+      {
+        // Reporting is opt-in: only `npm run e2e:qase` sets QASE_MODE=testops. Every other
+        // run (other npm scripts, bare `npx playwright test`, the VS Code extension) stays off,
+        // even when the token is set in e2e/.env.
+        mode: process.env.QASE_MODE ?? 'off',
+        testops: {
+          api: {
+            token: process.env.QASE_PLAYWRIGHT_PRIMO_API_TOKEN,
+          },
+          project: 'PRIMONDE',
+          run: {
+            complete: true,
+          },
+          batch: {
+            size: 100,
+          },
+        },
+        framework: {
+          browser: {
+            addAsParameter: true,
+            parameterName: 'Browser',
+          },
+          markAsFlaky: true,
+        },
+      },
+    ],
+  ],
   outputDir: 'test-results',
   use: {
     // Requests made by a service worker skip page.route(). Blocking service workers makes

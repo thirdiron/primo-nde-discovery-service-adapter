@@ -13,7 +13,7 @@ The e2e tests need Node 20.12 or newer, because the config reads `e2e/.env` with
    npm install
    npm run e2e:install-browsers
    ```
-2. Copy `e2e/.env.example` to `e2e/.env` and set `E2E_RECORD_URL`. Use a full-record page for an article with a DOI, on a Primo view whose add-on configuration includes LibKey.
+2. Copy `e2e/.env.example` to `e2e/.env` and set `E2E_RECORD_URL`. Use a full-record page for an article with a DOI, on a Primo view whose add-on configuration includes LibKey. To report results to Qase, run `npm run e2e:qase`.
 
    Paste the URL into the file, not on the command line. When a URL is pasted into a zsh command line, zsh adds a backslash before each `?`, `&` and `=`, which breaks it. The tests stop with a clear error if they see backslashes.
 
@@ -27,6 +27,7 @@ The e2e tests need Node 20.12 or newer, because the config reads `e2e/.env` with
 | `npm run e2e:report`    | Opens the HTML report from the last run                              |
 | `npm run e2e:typecheck` | Type-checks the E2E code                                             |
 | `npm run e2e:discover`  | Diagnostic: finds where Primo puts the add-on config (see below)     |
+| `npm run e2e:qase`      | Runs the suite headless and reports the results to Qase              |
 
 Failed tests keep a trace and a screenshot under `e2e/test-results/`. Open a trace with `npx playwright show-trace <path-to-trace.zip>`.
 
@@ -118,7 +119,6 @@ If the parameters stop arriving as JSON, response swapping can't work. The fallb
 
 ## Not covered yet
 
-- Connect to Qase (qase-playwright reporter) and link test case ids
 - Expression of concern, problematic journal, Unpaywall, document delivery and link resolver scenarios
 - Journal records (`search?issns=` responses) and journal covers
 - Search results pages with several records (the locators use the first record)
