@@ -8,6 +8,7 @@ import {
 import { HttpService } from './http.service';
 import { MOCK_MODULE_PARAMETERS } from './config.service.spec';
 import { CampusConfig } from '../types/campusConfig.types';
+import { ConfigService } from './config.service';
 
 describe('HttpService', () => {
   let httpTesting: HttpTestingController;
@@ -305,6 +306,21 @@ describe('HttpService', () => {
 
       httpTesting.expectOne(requestTo('222', 'search?issns=09598138')).flush(responseMeta.body);
       httpTesting.expectOne(requestTo('333', 'search?issns=09598138')).flush(responseMeta.body);
+    });
+
+    it('sends the same token for a no-campus call and campus 1, which share a cache entry', () => {
+      TestBed.resetTestingModule();
+      configure({ ...MOCK_MODULE_PARAMETERS, apiKey: ` ${MOCK_MODULE_PARAMETERS.apiKey} ` });
+      const [configuredCampus1] = TestBed.inject(ConfigService).getCampuses();
+
+      service.getArticle('10.1/a').subscribe();
+      service.getArticle('10.1/a', configuredCampus1).subscribe();
+
+      const req = httpTesting.expectOne(requestTo('222', 'articles/doi/10.1/a?'));
+      expect(req.request.urlWithParams).toContain(`access_token=${MOCK_MODULE_PARAMETERS.apiKey}`);
+      expect(req.request.urlWithParams).not.toContain('access_token=%20');
+      expect(req.request.urlWithParams).not.toContain('access_token= ');
+      req.flush(responseMeta.body);
     });
 
     it('shares one request between a no-campus call and campus 1 (same library)', () => {

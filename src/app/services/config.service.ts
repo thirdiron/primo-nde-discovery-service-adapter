@@ -148,23 +148,23 @@ export class ConfigService {
     return this.getBooleanParam('enableLinkOptimizer');
   }
 
-  /**
-   * API URL for a campus. With no campus, uses the top-level `libraryId` (campus 1),
-   * exactly as before multi-campus support.
-   */
+  /** API URL for a campus. With no campus, uses the top-level `libraryId` (campus 1). */
   getApiUrl(campus?: CampusConfig): string {
     return `https://public-api.thirdiron.com/public/v1/libraries/${this.getLibraryId(campus)}`;
   }
 
-  /** Library ID for a campus. With no campus, uses the top-level `libraryId` (campus 1). */
+  // With no campus, the library ID and API key are trimmed exactly as getCampuses() trims
+  // campus 1. HttpService caches by library ID, so the same library ID must always mean the same
+  // credentials, whether or not the caller passed a campus.
+
+  /** Library ID for a campus. With no campus, uses the top-level `libraryId` (campus 1), trimmed. */
   getLibraryId(campus?: CampusConfig): string {
-    // String() matches the template-literal interpolation getApiUrl always used.
-    return campus ? campus.libraryId : String(this.getParam('libraryId'));
+    return campus ? campus.libraryId : this.getTrimmedParam('libraryId');
   }
 
-  /** API key for a campus. With no campus, uses the top-level `apiKey` (campus 1). */
+  /** API key for a campus. With no campus, uses the top-level `apiKey` (campus 1), trimmed. */
   getApiKey(campus?: CampusConfig): string {
-    return campus ? campus.apiKey : this.getParam('apiKey');
+    return campus ? campus.apiKey : this.getTrimmedParam('apiKey');
   }
 
   /**

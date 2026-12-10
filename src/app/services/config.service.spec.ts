@@ -747,6 +747,16 @@ describe('ConfigService', () => {
       );
       expect(testService.getApiKey()).toBe('key-one');
     });
+
+    it('should trim the top-level library ID and API key with no campus, matching campus 1', async () => {
+      const testService = await createService({ libraryId: ' 222 ', apiKey: ' key-one ' });
+      const [campus1] = testService.getCampuses();
+
+      expect(testService.getLibraryId()).toBe('222');
+      expect(testService.getApiKey()).toBe('key-one');
+      expect(testService.getLibraryId()).toBe(testService.getLibraryId(campus1));
+      expect(testService.getApiKey()).toBe(testService.getApiKey(campus1));
+    });
   });
 
   describe('getEmailAddressKey', () => {
