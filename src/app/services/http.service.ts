@@ -1,15 +1,9 @@
 import { Injectable } from '@angular/core';
 import { HttpClient, HttpErrorResponse, HttpResponse } from '@angular/common/http';
-import {
-  catchError,
-  mergeMap,
-  Observable,
-  of,
-  shareReplay,
-  throwError,
-  tap,
-} from 'rxjs';
+import { catchError, mergeMap, Observable, of, throwError, tap } from 'rxjs';
 import { ApiResult, ArticleData, JournalData } from '../types/tiData.types';
+import { CampusConfig } from '../types/campusConfig.types';
+import { ResponseCache } from '../shared/response-cache';
 import { ConfigService } from './config.service';
 import { DebugLogService } from './debug-log.service';
 
@@ -17,11 +11,6 @@ import { DebugLogService } from './debug-log.service';
 // cached like a success. Wrapped in a value because `shareReplay` re-subscribes after errors.
 class CachedNotFound {
   constructor(readonly error: unknown) {}
-}
-
-interface CacheEntry {
-  sharedResponse$: Observable<unknown>;
-  createdAt: number;
 }
 
 /**
@@ -33,34 +22,49 @@ interface CacheEntry {
   providedIn: 'root',
 })
 export class HttpService {
-  static readonly MAX_CACHED_RESPONSES = 200;
+  // Scaled by campus count, so each campus in a multi-campus view keeps the same hit rate.
+  static readonly MAX_CACHED_RESPONSES_PER_CAMPUS = 200;
   // Measured from when the request was first made; reads do not extend it.
   static readonly CACHE_TTL_MS = 60 * 60 * 1000;
 
-  // Article/journal lookups keyed by identifier. The buttons and the journal cover both look up
-  // the same record, and Primo re-creates our components on every list <-> detail navigation, so
-  // without this each visit re-fetches every record twice.
-  private readonly responseCache = new Map<string, CacheEntry>();
+  // Article/journal lookups keyed by library and identifier. The buttons and the journal cover
+  // both look up the same record, and Primo re-creates our components on every list <-> detail
+  // navigation, so without this each visit re-fetches every record twice. The library is part of
+  // the key because each campus gets its own response for the same DOI/ISSN.
+  private readonly responseCache: ResponseCache;
 
   constructor(
     private http: HttpClient,
     private configService: ConfigService,
     private debugLog: DebugLogService
-  ) {}
-
-  getArticle(doi: string): Observable<any> {
-    return this.cached(`article:${doi}`, () => this.fetchArticle(doi));
+  ) {
+    this.responseCache = new ResponseCache(
+      HttpService.CACHE_TTL_MS,
+      HttpService.MAX_CACHED_RESPONSES_PER_CAMPUS * configService.getCampuses().length
+    );
   }
 
-  getJournal(issn: string): Observable<any> {
-    return this.cached(`journal:${issn}`, () => this.fetchJournal(issn));
+  /** Looks an article up for a campus. With no campus, uses campus 1 (`libraryId` / `apiKey`). */
+  getArticle(doi: string, campus?: CampusConfig): Observable<any> {
+    return this.cached(this.cacheKey(campus, 'article', doi), () => this.fetchArticle(doi, campus));
   }
 
-  private fetchArticle(doi: string): Observable<any> {
-    const apiUrl = this.configService.getApiUrl();
+  /** Looks a journal up for a campus. With no campus, uses campus 1 (`libraryId` / `apiKey`). */
+  getJournal(issn: string, campus?: CampusConfig): Observable<any> {
+    return this.cached(this.cacheKey(campus, 'journal', issn), () =>
+      this.fetchJournal(issn, campus)
+    );
+  }
+
+  private cacheKey(campus: CampusConfig | undefined, type: string, id: string): string {
+    return `${this.configService.getLibraryId(campus)}:${type}:${id}`;
+  }
+
+  private fetchArticle(doi: string, campus?: CampusConfig): Observable<any> {
+    const apiUrl = this.configService.getApiUrl(campus);
     const endpoint = `${
       apiUrl
-    }/articles/doi/${doi}?include=journal,library${this.appendAccessToken()}`;
+    }/articles/doi/${doi}?include=journal,library${this.appendAccessToken(campus)}`;
 
     return this.http.get(endpoint, { observe: 'response' }).pipe(
       tap(res => {
@@ -76,9 +80,9 @@ export class HttpService {
     );
   }
 
-  private fetchJournal(issn: string): Observable<any> {
-    const apiUrl = this.configService.getApiUrl();
-    const endpoint = `${apiUrl}/search?issns=${issn}${this.appendAccessToken()}`;
+  private fetchJournal(issn: string, campus?: CampusConfig): Observable<any> {
+    const apiUrl = this.configService.getApiUrl(campus);
+    const endpoint = `${apiUrl}/search?issns=${issn}${this.appendAccessToken(campus)}`;
     return this.http.get(endpoint, { observe: 'response' }).pipe(
       tap(res => {
         this.debugLog.debug('HttpService.getJournal.response', {
@@ -140,32 +144,17 @@ export class HttpService {
     return (data as JournalData).issn !== undefined;
   }
 
-  // Concurrent and later callers share one request. Errors other than 404 are not cached:
-  // `shareReplay` resets on error, so the next subscriber retries. Entries older than
-  // CACHE_TTL_MS are treated as misses and re-fetched.
+  // Errors other than 404 are not cached, so the next call retries (see ResponseCache).
   private cached<T>(key: string, request: () => Observable<T>): Observable<T> {
-    const now = Date.now();
-    let entry = this.responseCache.get(key);
-    // Delete either way: a hit is re-inserted to mark it most recently used, a miss is replaced.
-    this.responseCache.delete(key);
-    if (!entry || now - entry.createdAt >= HttpService.CACHE_TTL_MS) {
-      entry = {
-        sharedResponse$: request().pipe(
-          catchError(err =>
-            (err as { status?: number })?.status === 404
-              ? of(new CachedNotFound(err))
-              : throwError(() => err)
-          ),
-          shareReplay({ bufferSize: 1, refCount: false })
-        ),
-        createdAt: now,
-      };
-    }
-    this.responseCache.set(key, entry);
-    const sharedResponse$ = entry.sharedResponse$ as Observable<T | CachedNotFound>;
-    while (this.responseCache.size > HttpService.MAX_CACHED_RESPONSES) {
-      this.responseCache.delete(this.responseCache.keys().next().value as string);
-    }
+    const sharedResponse$ = this.responseCache.get<T | CachedNotFound>(key, () =>
+      request().pipe(
+        catchError(err =>
+          (err as { status?: number })?.status === 404
+            ? of(new CachedNotFound(err))
+            : throwError(() => err)
+        )
+      )
+    );
 
     return sharedResponse$.pipe(
       mergeMap(value =>
@@ -174,8 +163,8 @@ export class HttpService {
     );
   }
 
-  private appendAccessToken() {
-    const apiKey = this.configService.getApiKey();
+  private appendAccessToken(campus?: CampusConfig) {
+    const apiKey = this.configService.getApiKey(campus);
     return `&access_token=${apiKey}`;
   }
 

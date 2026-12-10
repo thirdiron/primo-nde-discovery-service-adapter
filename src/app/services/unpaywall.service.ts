@@ -9,6 +9,7 @@ import { HttpService } from './http.service';
 import { DEFAULT_DISPLAY_WATERFALL_RESPONSE } from '../shared/displayWaterfall.constants';
 import { UnpaywallUrls } from '../types/unpaywall.types';
 import { DebugLogService } from './debug-log.service';
+import { ResponseCache } from '../shared/response-cache';
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore - external library without TypeScript definitions
 import * as UnpaywallLib from 'es6-3i-unpaywall';
@@ -22,7 +23,16 @@ import * as UnpaywallLib from 'es6-3i-unpaywall';
   providedIn: 'root',
 })
 export class UnpaywallService {
+  static readonly MAX_CACHED_RESPONSES = 200;
+
   private unpaywallClient: any;
+
+  // Unpaywall results keyed by DOI. They do not depend on the library, so in a multi-campus view
+  // every campus that falls back to Unpaywall shares one request per DOI.
+  private readonly unpaywallCache = new ResponseCache(
+    HttpService.CACHE_TTL_MS,
+    UnpaywallService.MAX_CACHED_RESPONSES
+  );
 
   constructor(
     private configService: ConfigService,
@@ -64,13 +74,19 @@ export class UnpaywallService {
 
     // `getUnpaywallUrls()` returns a Promise, so we wrap it with `defer(() => from(...))`
     // to convert it into an Observable that fits cleanly into this RxJS pipeline.
-    return defer(() => {
-      this.debugLog.debug('Unpaywall.getUnpaywallUrls.invoke', { doi, doiUnencoded });
-      // IMPORTANT: the underlying library constructs the Unpaywall URL and (typically) URL-encodes
-      // the DOI. Our upstream `SearchEntityService.getDoi()` returns an encoded DOI for TI API paths,
-      // so we decode here to prevent double-encoding (%2F -> %252F).
-      return from(this.unpaywallClient.getUnpaywallUrls(doiUnencoded) as Promise<UnpaywallUrls>);
-    }).pipe(
+    // Cached by DOI: `avoidUnpaywallPublisherLinks` comes from this campus's own article response
+    // and is applied below, so sharing the raw URLs across campuses is safe.
+    const unpaywallUrls$ = this.unpaywallCache.get(doiUnencoded, () =>
+      defer(() => {
+        this.debugLog.debug('Unpaywall.getUnpaywallUrls.invoke', { doi, doiUnencoded });
+        // IMPORTANT: the underlying library constructs the Unpaywall URL and (typically)
+        // URL-encodes the DOI. Our upstream `SearchEntityService.getDoi()` returns an encoded DOI
+        // for TI API paths, so we decode here to prevent double-encoding (%2F -> %252F).
+        return from(this.unpaywallClient.getUnpaywallUrls(doiUnencoded) as Promise<UnpaywallUrls>);
+      })
+    );
+
+    return unpaywallUrls$.pipe(
       tap(unpaywallUrls => {
         this.debugLog.debug('Unpaywall.getUnpaywallUrls.result', {
           doi,

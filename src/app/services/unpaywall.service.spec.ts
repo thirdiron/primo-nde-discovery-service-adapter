@@ -137,6 +137,82 @@ describe('UnpaywallService', () => {
     });
   });
 
+  describe('makeUnpaywallCall (caching by DOI)', () => {
+    const notFound = { status: 404, body: { data: {} } } as any;
+    const unpaywallUrls = {
+      linkHostType: 'publisher',
+      articleLinkUrl: 'https://example.com/unpaywall-article',
+    } as UnpaywallUrls;
+
+    const call = (doi: string, articleResponse = notFound) =>
+      firstValueFrom(
+        service.makeUnpaywallCall(articleResponse, DEFAULT_DISPLAY_WATERFALL_RESPONSE, doi)
+      );
+
+    let getUnpaywallUrls: jasmine.Spy;
+
+    beforeEach(() => {
+      getUnpaywallUrls = jasmine
+        .createSpy('getUnpaywallUrls')
+        .and.returnValue(Promise.resolve(unpaywallUrls));
+      (service as any).unpaywallClient = { getUnpaywallUrls };
+    });
+
+    it('makes one Unpaywall request for repeated calls with the same DOI (one per campus)', async () => {
+      const results = await Promise.all([call('10.1/a'), call('10.1/a')]);
+      const later = await call('10.1/a');
+
+      expect(getUnpaywallUrls).toHaveBeenCalledTimes(1);
+      for (const result of [...results, later]) {
+        expect(result.mainUrl).toBe('https://example.com/unpaywall-article');
+      }
+    });
+
+    it('shares the entry between the encoded and decoded forms of a DOI', async () => {
+      await call('10.1038%2Fabc');
+      await call('10.1038/abc');
+
+      expect(getUnpaywallUrls).toHaveBeenCalledOnceWith('10.1038/abc');
+    });
+
+    it('requests different DOIs separately', async () => {
+      await call('10.1/a');
+      await call('10.1/b');
+
+      expect(getUnpaywallUrls.calls.allArgs()).toEqual([['10.1/a'], ['10.1/b']]);
+    });
+
+    it('does not cache a failed request, so the next call retries', async () => {
+      getUnpaywallUrls.and.returnValues(
+        Promise.reject(new Error('network')),
+        Promise.resolve(unpaywallUrls)
+      );
+
+      const failed = await call('10.1/a');
+      const retried = await call('10.1/a');
+
+      expect(getUnpaywallUrls).toHaveBeenCalledTimes(2);
+      expect(failed).toEqual(DEFAULT_DISPLAY_WATERFALL_RESPONSE);
+      expect(retried.mainUrl).toBe('https://example.com/unpaywall-article');
+    });
+
+    it("applies each campus's avoidUnpaywallPublisherLinks to the shared result", async () => {
+      const httpService = TestBed.inject(HttpService);
+      spyOn(httpService, 'isArticle').and.returnValue(true);
+      spyOn(httpService, 'getData').and.returnValues(
+        { avoidUnpaywallPublisherLinks: true } as any,
+        { avoidUnpaywallPublisherLinks: false } as any
+      );
+
+      const avoidingCampus = await call('10.1/a');
+      const otherCampus = await call('10.1/a');
+
+      expect(getUnpaywallUrls).toHaveBeenCalledTimes(1);
+      expect(avoidingCampus).toEqual(DEFAULT_DISPLAY_WATERFALL_RESPONSE);
+      expect(otherCampus.mainButtonType).toBe(ButtonType.UnpaywallArticleLink);
+    });
+  });
+
   describe('unpaywallUrlsToDisplayInfo (mapping)', () => {
     it('should return default response when avoiding publisher links and linkHostType is publisher', () => {
       const unpaywallUrls: UnpaywallUrls = {

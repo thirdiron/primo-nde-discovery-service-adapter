@@ -153,8 +153,13 @@ export class ConfigService {
    * exactly as before multi-campus support.
    */
   getApiUrl(campus?: CampusConfig): string {
-    const libraryId = campus ? campus.libraryId : this.getParam('libraryId');
-    return `https://public-api.thirdiron.com/public/v1/libraries/${libraryId}`;
+    return `https://public-api.thirdiron.com/public/v1/libraries/${this.getLibraryId(campus)}`;
+  }
+
+  /** Library ID for a campus. With no campus, uses the top-level `libraryId` (campus 1). */
+  getLibraryId(campus?: CampusConfig): string {
+    // String() matches the template-literal interpolation getApiUrl always used.
+    return campus ? campus.libraryId : String(this.getParam('libraryId'));
   }
 
   /** API key for a campus. With no campus, uses the top-level `apiKey` (campus 1). */
