@@ -1,3 +1,5 @@
+import { DisplayWaterfallResponse } from './displayWaterfallResponse.types';
+
 /**
  * One Third Iron library ("campus") the add-on looks records up against.
  *
@@ -11,4 +13,10 @@ export interface CampusConfig {
   apiKey: string;
   /** Trimmed label prefix (e.g. "NTK:"); always '' outside multi-campus mode. */
   labelPrefix: string;
+}
+
+/** The display waterfall result for one campus. */
+export interface CampusDisplayInfo {
+  campus: CampusConfig;
+  displayInfo: DisplayWaterfallResponse;
 }
