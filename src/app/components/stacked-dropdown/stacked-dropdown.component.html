@@ -5,6 +5,7 @@
         [entityType]="toEntityType(links()[0].entityType)"
         [url]="links()[0].url || ''"
         [link]="links()[0]"
+        [labelPrefix]="links()[0].labelPrefix || ''"
         [stack]="true"
         [stackType]="'main'"
         [class.with-dropdown]="links().length > 1"
@@ -17,6 +18,7 @@
         [stack]="true"
         [stackType]="'main'"
         [link]="links()[0]"
+        [labelPrefix]="links()[0].labelPrefix || ''"
         [class.with-dropdown]="links().length > 1"
       ></main-button>
     }
@@ -61,6 +63,7 @@
                 <article-link-button
                   [url]="link.url || ''"
                   [link]="link"
+                  [labelPrefix]="link.labelPrefix || ''"
                   [stack]="true"
                   [stackType]="'dropdown'"
                 ></article-link-button>
@@ -69,6 +72,7 @@
                   [entityType]="toEntityType(link.entityType)"
                   [url]="link.url || ''"
                   [link]="link"
+                  [labelPrefix]="link.labelPrefix || ''"
                   [stack]="true"
                   [stackType]="'dropdown'"
                 ></custom-browzine-button>

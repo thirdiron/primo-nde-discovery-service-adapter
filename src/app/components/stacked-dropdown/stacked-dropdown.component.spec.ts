@@ -252,6 +252,108 @@ describe('StackedDropdownComponent', () => {
     expect(dropdown).toBeFalsy();
   });
 
+  describe('campus label prefix', () => {
+    // The button components set their translated text from an effect, so a second change
+    // detection pass is needed before it shows.
+    const render = (links: unknown[]) => {
+      componentRef.setInput('links', links as any);
+      fixture.detectChanges();
+      fixture.detectChanges();
+    };
+    const openMenuOverlay = (): HTMLElement => {
+      const triggerDe = fixture.debugElement.query(By.directive(MatMenuTrigger));
+      triggerDe.injector.get(MatMenuTrigger).openMenu();
+      fixture.detectChanges();
+      return TestBed.inject(OverlayContainer).getContainerElement();
+    };
+    const buttonTexts = (root: HTMLElement) =>
+      Array.from(root.querySelectorAll('.quicklink-button-text')).map(el =>
+        (el.textContent || '').trim()
+      );
+
+    it("passes each Third Iron link's labelPrefix to the button that renders it", () => {
+      const links = [
+        {
+          source: 'thirdIron',
+          entityType: 'Article',
+          url: 'https://example.com/pdf',
+          mainButtonType: 'DirectToPDF',
+          ariaLabel: '',
+          label: '',
+          labelPrefix: 'NTK:',
+        },
+        {
+          source: 'thirdIron',
+          entityType: 'Article',
+          url: 'https://example.com/article',
+          showSecondaryButton: true,
+          labelPrefix: 'NTK:',
+        },
+        {
+          source: 'thirdIron',
+          entityType: 'Article',
+          url: 'https://example.com/browzine',
+          mainButtonType: 'Browzine',
+          labelPrefix: 'NTK:',
+        },
+      ];
+      render(links);
+
+      const nativeEl = fixture.nativeElement as HTMLElement;
+      expect(buttonTexts(nativeEl)).toEqual(['NTK: Download PDF']);
+      expect(buttonTexts(openMenuOverlay())).toEqual([
+        'NTK: Read Article',
+        'NTK: View Issue Contents',
+      ]);
+    });
+
+    it('passes the prefix to a Third Iron BrowZine main button', () => {
+      const links = [
+        {
+          source: 'thirdIron',
+          entityType: 'Journal',
+          url: 'https://example.com/browzine',
+          mainButtonType: 'Browzine',
+          labelPrefix: 'VSCHT:',
+        },
+      ];
+      render(links);
+
+      expect(buttonTexts(fixture.nativeElement)).toEqual(['VSCHT: View Journal Contents']);
+    });
+
+    it('renders Primo links with the label they were given (prefixed upstream)', () => {
+      const links = [
+        {
+          source: 'quicklink',
+          entityType: 'PDF',
+          url: 'https://example.com/pdf',
+          ariaLabel: 'NTK: Get PDF',
+          label: 'NTK: Get PDF',
+        },
+      ];
+      render(links);
+
+      expect(buttonTexts(fixture.nativeElement)).toEqual(['NTK: Get PDF']);
+    });
+
+    it('renders Third Iron labels unprefixed when links carry no prefix', () => {
+      const links = [
+        {
+          source: 'thirdIron',
+          entityType: 'Article',
+          url: 'https://example.com/pdf',
+          mainButtonType: 'DirectToPDF',
+          ariaLabel: '',
+          label: '',
+        },
+      ];
+      render(links);
+
+      expect(buttonTexts(fixture.nativeElement)).toEqual(['Download PDF']);
+    });
+  });
+
   describe('onMenuItemClick', () => {
     it('opens link when url is present', () => {
       const link = {
@@ -402,12 +504,16 @@ describe('StackedDropdownComponent', () => {
   describe('toEntityType', () => {
     it('returns Article for Article enum or string', () => {
       expect(component.toEntityType('Article')).toBe(component.EntityType.Article);
-      expect(component.toEntityType(component.EntityType.Article)).toBe(component.EntityType.Article);
+      expect(component.toEntityType(component.EntityType.Article)).toBe(
+        component.EntityType.Article
+      );
     });
 
     it('returns Journal for Journal enum or string', () => {
       expect(component.toEntityType('Journal')).toBe(component.EntityType.Journal);
-      expect(component.toEntityType(component.EntityType.Journal)).toBe(component.EntityType.Journal);
+      expect(component.toEntityType(component.EntityType.Journal)).toBe(
+        component.EntityType.Journal
+      );
     });
 
     it('defaults to Article for unknown values', () => {
