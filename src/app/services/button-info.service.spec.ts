@@ -2257,4 +2257,111 @@ describe('ButtonInfoService', () => {
       expect(getAvailabilityLink(journalResult)).toBeDefined();
     });
   });
+
+  describe('campus label prefix', () => {
+    const prefixDisplayInfo: DisplayWaterfallResponse = {
+      entityType: EntityType.Article,
+      mainButtonType: ButtonType.DirectToPDF,
+      mainUrl: 'https://example.com/pdf',
+      secondaryUrl: 'https://example.com/article',
+      showSecondaryButton: true,
+      showBrowzineButton: true,
+      browzineUrl: 'https://example.com/browzine',
+    };
+
+    const prefixViewModel: any = {
+      onlineLinks: [
+        { type: 'PDF', url: 'https://primo.example/pdf', ariaLabel: 'Get PDF for this record' },
+        { type: 'HTML', url: 'https://primo.example/html' },
+      ],
+      consolidatedCoverage: '',
+      ariaLabel: '',
+    };
+
+    const createPrefixService = async () => {
+      const testBed = await createTestModule({
+        ...MOCK_MODULE_PARAMETERS,
+        viewOption: 'single-stack',
+        showLinkResolverLink: true,
+      });
+      return testBed.inject(ButtonInfoService);
+    };
+
+    it('prefixes Primo link labels and aria-labels and leaves Third Iron labels to the button components', async () => {
+      const testService = await createPrefixService();
+
+      const result = testService.buildCombinedLinks(
+        prefixDisplayInfo,
+        prefixViewModel,
+        DEFAULT_PRIMO_LINK_LABELS,
+        createAvailabilityHost(),
+        'NTK:'
+      );
+
+      const thirdIronLinks = result.filter(link => link.source === 'thirdIron');
+      expect(thirdIronLinks).toHaveSize(3); // main, secondary, BrowZine
+      thirdIronLinks.forEach(link => {
+        expect(link.labelPrefix).toBe('NTK:');
+        expect(link.label ?? '').not.toContain('NTK:');
+      });
+
+      const primoLinks = result.filter(link => link.source !== 'thirdIron');
+      expect(primoLinks.map(link => [link.label, link.ariaLabel])).toEqual([
+        ['NTK: Get PDF', 'NTK: Get PDF for this record'],
+        // No Primo aria-label: stays empty so stacked-button falls back to the prefixed label.
+        ['NTK: Read Online', ''],
+        ['NTK: Other online options', 'NTK: Other online options'],
+      ]);
+      primoLinks.forEach(link => expect(link.labelPrefix).toBeUndefined());
+    });
+
+    it('keeps the Primo availability link action after prefixing', async () => {
+      const testService = await createPrefixService();
+      const host = createAvailabilityHost();
+
+      const result = testService.buildPrimoLinks(
+        { onlineLinks: [], consolidatedCoverage: '', ariaLabel: '' },
+        DEFAULT_PRIMO_LINK_LABELS,
+        EntityType.Article,
+        host,
+        'VSCHT:'
+      );
+      expect(result[0].label).toBe('VSCHT: Available Online');
+      result[0].action!();
+
+      expect(host.onAvailabilityClicked).toHaveBeenCalledTimes(1);
+    });
+
+    it('trims the prefix', async () => {
+      const testService = await createPrefixService();
+
+      const result = testService.buildCombinedLinks(
+        prefixDisplayInfo,
+        prefixViewModel,
+        DEFAULT_PRIMO_LINK_LABELS,
+        null,
+        '  NTK:  '
+      );
+
+      expect(result[0].labelPrefix).toBe('NTK:');
+      expect(result.find(link => link.entityType === 'PDF')?.label).toBe('NTK: Get PDF');
+    });
+
+    it('returns the same links as before when the prefix is empty or blank', async () => {
+      const testService = await createPrefixService();
+      const build = (prefix?: string) =>
+        testService.buildCombinedLinks(
+          prefixDisplayInfo,
+          prefixViewModel,
+          DEFAULT_PRIMO_LINK_LABELS,
+          null,
+          prefix
+        );
+
+      const unprefixed = build();
+      expect(build('')).toEqual(unprefixed);
+      expect(build('   ')).toEqual(unprefixed);
+      unprefixed.forEach(link => expect(link.labelPrefix).toBeUndefined());
+    });
+  });
 });
