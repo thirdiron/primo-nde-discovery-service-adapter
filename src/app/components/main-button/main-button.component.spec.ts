@@ -575,4 +575,66 @@ describe('MainButtonComponent', () => {
       }
     });
   });
+
+  describe('Campus label prefix', () => {
+    it('prefixes the visible text and aria-label', async () => {
+      componentRef.setInput('url', 'www.test.com');
+      componentRef.setInput('buttonType', ButtonType.DirectToPDF);
+      componentRef.setInput('labelPrefix', 'NTK:');
+      fixture.autoDetectChanges();
+      await fixture.whenStable();
+
+      const host = fixture.nativeElement as HTMLElement;
+      expect(host.querySelector('[data-testid="ti-button-text"]')?.textContent?.trim()).toBe(
+        'NTK: Download PDF'
+      );
+      expect(host.querySelector('button')?.getAttribute('aria-label')).toBe('NTK: Download PDF');
+    });
+
+    it('shows the plain translated text when the prefix is empty', async () => {
+      componentRef.setInput('url', 'www.test.com');
+      componentRef.setInput('buttonType', ButtonType.DirectToPDF);
+      fixture.autoDetectChanges();
+      await fixture.whenStable();
+
+      const host = fixture.nativeElement as HTMLElement;
+      expect(host.querySelector('[data-testid="ti-button-text"]')?.textContent?.trim()).toBe(
+        'Download PDF'
+      );
+      expect(host.querySelector('button')?.getAttribute('aria-label')).toBe('Download PDF');
+    });
+
+    it('prefixes the stacked button label and aria-label when stack is true', async () => {
+      componentRef.setInput('url', 'https://example.com');
+      componentRef.setInput('buttonType', ButtonType.ArticleLink);
+      componentRef.setInput('stack', true);
+      componentRef.setInput('labelPrefix', 'VSCHT:');
+      componentRef.setInput('link', {
+        entityType: EntityType.Article,
+        url: 'https://example.com',
+        label: '',
+        source: 'thirdIron',
+      } as any);
+      fixture.autoDetectChanges();
+      await fixture.whenStable();
+
+      const stacked = fixture.nativeElement.querySelector('stacked-button') as HTMLElement;
+      expect(stacked.querySelector('.quicklink-button-text')?.textContent?.trim()).toBe(
+        'VSCHT: Read Article'
+      );
+      expect(stacked.querySelector('button')?.getAttribute('aria-label')).toBe(
+        'VSCHT: Read Article'
+      );
+    });
+
+    it('renders no button when there is no text, even with a prefix', async () => {
+      componentRef.setInput('url', 'www.test.com');
+      componentRef.setInput('buttonType', ButtonType.None);
+      componentRef.setInput('labelPrefix', 'NTK:');
+      fixture.autoDetectChanges();
+      await fixture.whenStable();
+
+      expect(fixture.nativeElement.querySelector('button')).toBeNull();
+    });
+  });
 });
