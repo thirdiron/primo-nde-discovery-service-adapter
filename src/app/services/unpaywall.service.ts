@@ -9,9 +9,16 @@ import { HttpService } from './http.service';
 import { DEFAULT_DISPLAY_WATERFALL_RESPONSE } from '../shared/displayWaterfall.constants';
 import { UnpaywallUrls } from '../types/unpaywall.types';
 import { DebugLogService } from './debug-log.service';
+import { ResponseCache } from '../shared/response-cache';
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore - external library without TypeScript definitions
 import * as UnpaywallLib from 'es6-3i-unpaywall';
+
+// Recorded when the Unpaywall request fails before any HTTP response (e.g. offline, CORS).
+const NETWORK_ERROR_STATUS = 0;
+// Unpaywall's answer to an email it does not accept ("Please use your own email address in API
+// calls"), e.g. a placeholder or malformed address.
+const EMAIL_REJECTED_STATUS = 422;
 
 /**
  * This Service is responsible for initiating the call to the Unpaywall endpoint
@@ -22,7 +29,25 @@ import * as UnpaywallLib from 'es6-3i-unpaywall';
   providedIn: 'root',
 })
 export class UnpaywallService {
+  static readonly MAX_CACHED_RESPONSES = 200;
+
   private unpaywallClient: any;
+
+  // Unpaywall results keyed by DOI. They do not depend on the library, so in a multi-campus view
+  // every campus that falls back to Unpaywall shares one request per DOI. Only definitive answers
+  // (200, or 404 for an unknown DOI) are cached; transient failures are retried.
+  private readonly unpaywallCache = new ResponseCache(
+    HttpService.CACHE_TTL_MS,
+    UnpaywallService.MAX_CACHED_RESPONSES
+  );
+
+  // HTTP status of each Unpaywall response, keyed by decoded DOI. The library resolves every
+  // failure (404, 5xx, 429, network error) as an empty result, so our fetcher records the status
+  // to tell a definitive answer apart from a transient failure.
+  private readonly responseStatusByDoi = new Map<string, number>();
+
+  // The rejected-email warning is logged once per page load, not once per lookup.
+  private emailRejectionWarned = false;
 
   constructor(
     private configService: ConfigService,
@@ -64,13 +89,19 @@ export class UnpaywallService {
 
     // `getUnpaywallUrls()` returns a Promise, so we wrap it with `defer(() => from(...))`
     // to convert it into an Observable that fits cleanly into this RxJS pipeline.
-    return defer(() => {
-      this.debugLog.debug('Unpaywall.getUnpaywallUrls.invoke', { doi, doiUnencoded });
-      // IMPORTANT: the underlying library constructs the Unpaywall URL and (typically) URL-encodes
-      // the DOI. Our upstream `SearchEntityService.getDoi()` returns an encoded DOI for TI API paths,
-      // so we decode here to prevent double-encoding (%2F -> %252F).
-      return from(this.unpaywallClient.getUnpaywallUrls(doiUnencoded) as Promise<UnpaywallUrls>);
-    }).pipe(
+    // Cached by DOI: `avoidUnpaywallPublisherLinks` comes from this campus's own article response
+    // and is applied below, so sharing the raw URLs across campuses is safe.
+    const unpaywallUrls$ = this.unpaywallCache.get(doiUnencoded, () =>
+      defer(() => {
+        this.debugLog.debug('Unpaywall.getUnpaywallUrls.invoke', { doi, doiUnencoded });
+        // IMPORTANT: the underlying library constructs the Unpaywall URL and (typically)
+        // URL-encodes the DOI. Our upstream `SearchEntityService.getDoi()` returns an encoded DOI
+        // for TI API paths, so we decode here to prevent double-encoding (%2F -> %252F).
+        return from(this.unpaywallClient.getUnpaywallUrls(doiUnencoded) as Promise<UnpaywallUrls>);
+      }).pipe(map(unpaywallUrls => this.failIfNotDefinitive(doiUnencoded, unpaywallUrls)))
+    );
+
+    return unpaywallUrls$.pipe(
       tap(unpaywallUrls => {
         this.debugLog.debug('Unpaywall.getUnpaywallUrls.result', {
           doi,
@@ -126,10 +157,22 @@ export class UnpaywallService {
       return;
     }
 
-    // Adapter to let the es6-3i-unpaywall library use the browser fetch API
+    // Adapter to let the es6-3i-unpaywall library use the browser fetch API. It also sends our
+    // email (see withUnpaywallEmail) and records each response's status, which the
+    // library does not expose (see failIfNotDefinitive).
     const fetcher = {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      fetch: (input: any, init?: any) => fetch(input, init),
+      fetch: (input: any, init?: any) =>
+        fetch(this.withUnpaywallEmail(input), init).then(
+          response => {
+            this.recordResponseStatus(input, response.status);
+            return response;
+          },
+          error => {
+            this.recordResponseStatus(input, NETWORK_ERROR_STATUS);
+            throw error;
+          }
+        ),
     };
 
     const lib: any = UnpaywallLib as any;
@@ -137,6 +180,95 @@ export class UnpaywallService {
     this.debugLog.debug('Unpaywall.initClient', {
       ready: !!this.unpaywallClient?.getUnpaywallUrls,
     });
+  }
+
+  /**
+   * The library hard-codes `email=info@thirdiron.com` on every Unpaywall request. Replace it with
+   * the email from getUnpaywallEmail(); with no email to send, keep the library's default, because
+   * Unpaywall requires one.
+   */
+  private withUnpaywallEmail(input: RequestInfo | URL): RequestInfo | URL {
+    const email = this.getUnpaywallEmail();
+    if (!email || typeof input !== 'string') {
+      return input;
+    }
+    try {
+      const url = new URL(input);
+      url.searchParams.set('email', email);
+      return url.toString();
+    } catch {
+      return input;
+    }
+  }
+
+  /**
+   * The configured `unpaywallEmailAddressKey`, or else `support+libkey<libraryId>@thirdiron.com`.
+   *
+   * One Unpaywall request per DOI is shared by every campus, so the fallback uses one library ID
+   * for the whole view: the top-level `libraryId` (campus 1), or the first configured campus when
+   * campus 1 has none. Returns '' when there is no library ID either.
+   */
+  private getUnpaywallEmail(): string {
+    const configured = this.getConfiguredEmail();
+    if (configured) {
+      return configured;
+    }
+    const libraryId =
+      this.configService.getLibraryId() || this.configService.getCampuses()[0]?.libraryId;
+    return libraryId ? `support+libkey${libraryId}@thirdiron.com` : '';
+  }
+
+  private getConfiguredEmail(): string {
+    return String(this.configService.getEmailAddressKey() ?? '').trim();
+  }
+
+  private recordResponseStatus(input: unknown, status: number): void {
+    const url = typeof input === 'string' ? input : (input as { url?: string })?.url;
+    // The library requests `/v2/<encodeURIComponent(doi)>?email=…`.
+    const encodedDoi = /\/v2\/([^?#]+)/.exec(url ?? '')?.[1];
+    if (encodedDoi) {
+      this.responseStatusByDoi.set(this.decodeDoiForUnpaywall(encodedDoi), status);
+    }
+  }
+
+  /**
+   * Passes the result through when the Unpaywall request got a definitive answer: 200, or 404
+   * (Unpaywall has no record of the DOI). Otherwise (5xx, 429, 422, network error) throws, so the
+   * result is not cached and the next lookup for this DOI retries. A 422 means Unpaywall rejected
+   * our email, which also logs a config warning. When no status was recorded (the client did not
+   * go through our fetcher), there is nothing to go on, so the result is kept.
+   */
+  private failIfNotDefinitive(doiUnencoded: string, unpaywallUrls: UnpaywallUrls): UnpaywallUrls {
+    const status = this.responseStatusByDoi.get(doiUnencoded);
+    this.responseStatusByDoi.delete(doiUnencoded);
+    if (status === EMAIL_REJECTED_STATUS) {
+      this.warnEmailRejected();
+    }
+    if (status !== undefined && status !== 200 && status !== 404) {
+      const error: Error & { status?: number } = new Error(
+        `Unpaywall request failed with status ${status}`
+      );
+      error.status = status;
+      throw error;
+    }
+    return unpaywallUrls;
+  }
+
+  /** Logs once per page load, with the email that was sent and where it came from. */
+  private warnEmailRejected(): void {
+    if (this.emailRejectionWarned) {
+      return;
+    }
+    this.emailRejectionWarned = true;
+    const email = this.getUnpaywallEmail();
+    const source = this.getConfiguredEmail()
+      ? `the email "${email}" from unpaywallEmailAddressKey`
+      : `the fallback email "${email}"`;
+    // eslint-disable-next-line no-console
+    console.warn(
+      `[TI-NDE] Unpaywall rejected ${source} (HTTP ${EMAIL_REJECTED_STATUS}), so Unpaywall links ` +
+        'cannot be shown. Set unpaywallEmailAddressKey to a valid institutional email address.'
+    );
   }
 
   private unpaywallUrlsToDisplayInfo(

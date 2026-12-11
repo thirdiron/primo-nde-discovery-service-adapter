@@ -7,6 +7,8 @@ import {
 
 import { HttpService } from './http.service';
 import { MOCK_MODULE_PARAMETERS } from './config.service.spec';
+import { CampusConfig } from '../types/campusConfig.types';
+import { ConfigService } from './config.service';
 
 describe('HttpService', () => {
   let httpTesting: HttpTestingController;
@@ -35,7 +37,7 @@ describe('HttpService', () => {
     },
   };
 
-  beforeEach(() => {
+  const configure = (moduleParameters: Record<string, unknown>) => {
     TestBed.configureTestingModule({
       providers: [
         HttpService,
@@ -43,12 +45,16 @@ describe('HttpService', () => {
         provideHttpClientTesting(),
         {
           provide: 'MODULE_PARAMETERS',
-          useValue: MOCK_MODULE_PARAMETERS,
+          useValue: moduleParameters,
         },
       ],
     });
     httpTesting = TestBed.inject(HttpTestingController);
     service = TestBed.inject(HttpService);
+  };
+
+  beforeEach(() => {
+    configure(MOCK_MODULE_PARAMETERS);
   });
 
   it('should be created', () => {
@@ -209,7 +215,7 @@ describe('HttpService', () => {
     });
 
     it('evicts the least recently used entry beyond the cap', () => {
-      const max = HttpService.MAX_CACHED_RESPONSES;
+      const max = HttpService.MAX_CACHED_RESPONSES_PER_CAMPUS;
       for (let i = 0; i < max; i++) {
         service.getArticle(`10.1/${i}`).subscribe();
         httpTesting.expectOne(articleRequest(`10.1/${i}`)).flush(responseMeta.body);
@@ -225,6 +231,124 @@ describe('HttpService', () => {
 
       service.getArticle('10.1/1').subscribe();
       httpTesting.expectOne(articleRequest('10.1/1')).flush(responseMeta.body);
+    });
+  });
+  describe('campuses', () => {
+    const apiBase = 'https://public-api.thirdiron.com/public/v1/libraries';
+    const campus1: CampusConfig = {
+      index: 1,
+      libraryId: MOCK_MODULE_PARAMETERS.libraryId,
+      apiKey: MOCK_MODULE_PARAMETERS.apiKey,
+      labelPrefix: 'A:',
+    };
+    const campus2: CampusConfig = {
+      index: 2,
+      libraryId: '333',
+      apiKey: 'campus-2-key',
+      labelPrefix: 'B:',
+    };
+    const requestTo = (libraryId: string, path: string) => (req: { urlWithParams: string }) =>
+      req.urlWithParams.startsWith(`${apiBase}/${libraryId}/${path}`);
+
+    afterEach(() => {
+      httpTesting.verify();
+    });
+
+    it('requests an article with the campus library ID and API key', () => {
+      service.getArticle('10.1/a', campus2).subscribe();
+
+      const req = httpTesting.expectOne(requestTo('333', 'articles/doi/10.1/a?'));
+      expect(req.request.urlWithParams).toContain('access_token=campus-2-key');
+      req.flush(responseMeta.body);
+    });
+
+    it('requests a journal with the campus library ID and API key', () => {
+      service.getJournal('09598138', campus2).subscribe();
+
+      const req = httpTesting.expectOne(requestTo('333', 'search?issns=09598138'));
+      expect(req.request.urlWithParams).toContain('access_token=campus-2-key');
+      req.flush(responseMeta.body);
+    });
+
+    it('uses the top-level libraryId and apiKey when no campus is given', () => {
+      service.getArticle('10.1/a').subscribe();
+
+      const req = httpTesting.expectOne(requestTo('222', 'articles/doi/10.1/a?'));
+      expect(req.request.urlWithParams).toContain(`access_token=${MOCK_MODULE_PARAMETERS.apiKey}`);
+      req.flush(responseMeta.body);
+    });
+
+    it('caches the same DOI separately per campus, so no campus gets another campus response', () => {
+      const campus1Body = { data: { id: 1, doi: '10.1/a' } };
+      const campus2Body = { data: { id: 2, doi: '10.1/a' } };
+      const bodies: Record<string, any> = {};
+
+      service.getArticle('10.1/a', campus1).subscribe(res => (bodies['1'] = res.body));
+      service.getArticle('10.1/a', campus2).subscribe(res => (bodies['2'] = res.body));
+      httpTesting.expectOne(requestTo('222', 'articles/doi/10.1/a?')).flush(campus1Body);
+      httpTesting.expectOne(requestTo('333', 'articles/doi/10.1/a?')).flush(campus2Body);
+
+      // Cached reads keep returning each campus's own response.
+      service.getArticle('10.1/a', campus2).subscribe(res => (bodies['2-cached'] = res.body));
+      service.getArticle('10.1/a', campus1).subscribe(res => (bodies['1-cached'] = res.body));
+
+      expect(bodies).toEqual({
+        '1': campus1Body,
+        '2': campus2Body,
+        '2-cached': campus2Body,
+        '1-cached': campus1Body,
+      });
+    });
+
+    it('caches the same ISSN separately per campus', () => {
+      service.getJournal('09598138', campus1).subscribe();
+      service.getJournal('09598138', campus2).subscribe();
+
+      httpTesting.expectOne(requestTo('222', 'search?issns=09598138')).flush(responseMeta.body);
+      httpTesting.expectOne(requestTo('333', 'search?issns=09598138')).flush(responseMeta.body);
+    });
+
+    it('sends the same token for a no-campus call and campus 1, which share a cache entry', () => {
+      TestBed.resetTestingModule();
+      configure({ ...MOCK_MODULE_PARAMETERS, apiKey: ` ${MOCK_MODULE_PARAMETERS.apiKey} ` });
+      const [configuredCampus1] = TestBed.inject(ConfigService).getCampuses();
+
+      service.getArticle('10.1/a').subscribe();
+      service.getArticle('10.1/a', configuredCampus1).subscribe();
+
+      const req = httpTesting.expectOne(requestTo('222', 'articles/doi/10.1/a?'));
+      expect(req.request.urlWithParams).toContain(`access_token=${MOCK_MODULE_PARAMETERS.apiKey}`);
+      expect(req.request.urlWithParams).not.toContain('access_token=%20');
+      expect(req.request.urlWithParams).not.toContain('access_token= ');
+      req.flush(responseMeta.body);
+    });
+
+    it('shares one request between a no-campus call and campus 1 (same library)', () => {
+      service.getArticle('10.1/a').subscribe();
+      service.getArticle('10.1/a', campus1).subscribe();
+
+      httpTesting.expectOne(requestTo('222', 'articles/doi/10.1/a?')).flush(responseMeta.body);
+    });
+
+    describe('cache size', () => {
+      const maxEntries = () => (service as any).responseCache.maxEntries;
+
+      it('holds MAX_CACHED_RESPONSES_PER_CAMPUS entries for a single campus', () => {
+        expect(maxEntries()).toBe(HttpService.MAX_CACHED_RESPONSES_PER_CAMPUS);
+      });
+
+      it('scales with the number of campuses in multi-campus mode', () => {
+        TestBed.resetTestingModule();
+        configure({
+          ...MOCK_MODULE_PARAMETERS,
+          campusLabelPrefix: 'A:',
+          campus2LibraryId: '333',
+          campus2ApiKey: 'campus-2-key',
+          campus2LabelPrefix: 'B:',
+        });
+
+        expect(maxEntries()).toBe(HttpService.MAX_CACHED_RESPONSES_PER_CAMPUS * 2);
+      });
     });
   });
 });
