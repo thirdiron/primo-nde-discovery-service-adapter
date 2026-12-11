@@ -1,5 +1,5 @@
 import { Injectable } from '@angular/core';
-import { HttpClient, HttpErrorResponse, HttpResponse } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { catchError, mergeMap, Observable, of, throwError, tap } from 'rxjs';
 import { ApiResult, ArticleData, JournalData } from '../types/tiData.types';
 import { CampusConfig } from '../types/campusConfig.types';
@@ -97,15 +97,6 @@ export class HttpService {
     );
   }
 
-  getUnpaywall(doi: string): Observable<HttpResponse<Object>> {
-    const email = this.configService.getEmailAddressKey();
-
-    const endpoint = `https://api.unpaywall.org/v2/${doi}?email=${email}`;
-    return this.http
-      .get(endpoint, { observe: 'response' })
-      .pipe(catchError(err => this.handleError(err)));
-  }
-
   getData(response: ApiResult): ArticleData | JournalData | {} {
     let data = {};
 
@@ -171,7 +162,7 @@ export class HttpService {
   private handleError(
     error: HttpErrorResponse,
     context?: {
-      op?: 'getArticle' | 'getJournal' | 'getUnpaywall';
+      op?: 'getArticle' | 'getJournal';
       doi?: string;
       issn?: string;
       endpoint?: string;

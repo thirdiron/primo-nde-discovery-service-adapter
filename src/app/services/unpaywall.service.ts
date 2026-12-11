@@ -151,12 +151,13 @@ export class UnpaywallService {
       return;
     }
 
-    // Adapter to let the es6-3i-unpaywall library use the browser fetch API. It also records each
-    // response's status, which the library does not expose (see failIfNotDefinitive).
+    // Adapter to let the es6-3i-unpaywall library use the browser fetch API. It also sends our
+    // email (see withUnpaywallEmail) and records each response's status, which the
+    // library does not expose (see failIfNotDefinitive).
     const fetcher = {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       fetch: (input: any, init?: any) =>
-        fetch(input, init).then(
+        fetch(this.withUnpaywallEmail(input), init).then(
           response => {
             this.recordResponseStatus(input, response.status);
             return response;
@@ -173,6 +174,42 @@ export class UnpaywallService {
     this.debugLog.debug('Unpaywall.initClient', {
       ready: !!this.unpaywallClient?.getUnpaywallUrls,
     });
+  }
+
+  /**
+   * The library hard-codes `email=info@thirdiron.com` on every Unpaywall request. Replace it with
+   * the email from getUnpaywallEmail(); with no email to send, keep the library's default, because
+   * Unpaywall requires one.
+   */
+  private withUnpaywallEmail(input: RequestInfo | URL): RequestInfo | URL {
+    const email = this.getUnpaywallEmail();
+    if (!email || typeof input !== 'string') {
+      return input;
+    }
+    try {
+      const url = new URL(input);
+      url.searchParams.set('email', email);
+      return url.toString();
+    } catch {
+      return input;
+    }
+  }
+
+  /**
+   * The configured `unpaywallEmailAddressKey`, or else `support+libkey<libraryId>@thirdiron.com`.
+   *
+   * One Unpaywall request per DOI is shared by every campus, so the fallback uses one library ID
+   * for the whole view: the top-level `libraryId` (campus 1), or the first configured campus when
+   * campus 1 has none. Returns '' when there is no library ID either.
+   */
+  private getUnpaywallEmail(): string {
+    const configured = String(this.configService.getEmailAddressKey() ?? '').trim();
+    if (configured) {
+      return configured;
+    }
+    const libraryId =
+      this.configService.getLibraryId() || this.configService.getCampuses()[0]?.libraryId;
+    return libraryId ? `support+libkey${libraryId}@thirdiron.com` : '';
   }
 
   private recordResponseStatus(input: unknown, status: number): void {

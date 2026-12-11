@@ -313,6 +313,124 @@ describe('UnpaywallService', () => {
     });
   });
 
+  describe('makeUnpaywallCall (email sent to Unpaywall, real Unpaywall client)', () => {
+    let fetchSpy: jasmine.Spy;
+
+    const useConfig = (overrides: Record<string, unknown>) => {
+      TestBed.resetTestingModule();
+      TestBed.configureTestingModule({
+        providers: [
+          UnpaywallService,
+          { provide: HttpService, useValue: { getData: () => ({}), isArticle: () => false } },
+          {
+            provide: 'MODULE_PARAMETERS',
+            useValue: { ...MOCK_MODULE_PARAMETERS, ...overrides },
+          },
+        ],
+      });
+      service = TestBed.inject(UnpaywallService);
+    };
+    const useEmail = (unpaywallEmailAddressKey: unknown) => useConfig({ unpaywallEmailAddressKey });
+
+    const requestedUrl = async () => {
+      await firstValueFrom(
+        service.makeUnpaywallCall(
+          { status: 404, body: { data: {} } } as any,
+          DEFAULT_DISPLAY_WATERFALL_RESPONSE,
+          '10.1038%2Fabc'
+        )
+      );
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      return fetchSpy.calls.mostRecent().args[0] as string;
+    };
+    const requestedEmails = async () => new URL(await requestedUrl()).searchParams.getAll('email');
+
+    beforeEach(() => {
+      fetchSpy = spyOn(window, 'fetch').and.callFake(() =>
+        Promise.resolve(new Response('{}', { status: 404 }))
+      );
+      spyOn(console, 'warn'); // config warnings from the multi-campus test
+    });
+
+    it('sends the configured unpaywallEmailAddressKey instead of the library default', async () => {
+      useEmail('library@example.edu');
+
+      expect(await requestedEmails()).toEqual(['library@example.edu']);
+    });
+
+    it('keeps the DOI path exactly as the library encoded it', async () => {
+      useEmail('library@example.edu');
+
+      const url = new URL(await requestedUrl());
+
+      expect(url.origin).toBe('https://api.unpaywall.org');
+      expect(url.pathname).toBe('/v2/10.1038%2Fabc');
+    });
+
+    it('trims the configured email', async () => {
+      useEmail('  library@example.edu  ');
+
+      expect(await requestedEmails()).toEqual(['library@example.edu']);
+    });
+
+    for (const [label, email] of [
+      ['missing', undefined],
+      ['blank', '   '],
+    ] as const) {
+      it(`falls back to support+libkey<libraryId>@thirdiron.com when unpaywallEmailAddressKey is ${label}`, async () => {
+        useEmail(email);
+
+        expect(await requestedEmails()).toEqual(['support+libkey222@thirdiron.com']);
+      });
+    }
+
+    it('encodes the + in the fallback email so Unpaywall does not read it as a space', async () => {
+      useEmail(undefined);
+
+      expect(await requestedUrl()).toContain('email=support%2Blibkey222%40thirdiron.com');
+    });
+
+    it('uses the trimmed top-level libraryId in the fallback email', async () => {
+      useConfig({ unpaywallEmailAddressKey: undefined, libraryId: ' 222 ' });
+
+      expect(await requestedEmails()).toEqual(['support+libkey222@thirdiron.com']);
+    });
+
+    it('uses campus 1 in a multi-campus view, so every campus shares one email', async () => {
+      useConfig({
+        unpaywallEmailAddressKey: undefined,
+        campusLabelPrefix: 'A:',
+        campus2LibraryId: '333',
+        campus2ApiKey: 'campus-2-key',
+        campus2LabelPrefix: 'B:',
+      });
+
+      expect(await requestedEmails()).toEqual(['support+libkey222@thirdiron.com']);
+    });
+
+    it('uses the first configured campus when campus 1 has no library ID', async () => {
+      useConfig({
+        unpaywallEmailAddressKey: undefined,
+        libraryId: undefined,
+        apiKey: undefined,
+        campus2LibraryId: '333',
+        campus2ApiKey: 'campus-2-key',
+        campus2LabelPrefix: 'B:',
+        campus3LibraryId: '444',
+        campus3ApiKey: 'campus-3-key',
+        campus3LabelPrefix: 'C:',
+      });
+
+      expect(await requestedEmails()).toEqual(['support+libkey333@thirdiron.com']);
+    });
+
+    it('keeps the TI unpaywall library default email when there is no email or library ID', async () => {
+      useConfig({ unpaywallEmailAddressKey: undefined, libraryId: undefined });
+
+      expect(await requestedEmails()).toEqual(['info@thirdiron.com']);
+    });
+  });
+
   describe('unpaywallUrlsToDisplayInfo (mapping)', () => {
     it('should return default response when avoiding publisher links and linkHostType is publisher', () => {
       const unpaywallUrls: UnpaywallUrls = {
