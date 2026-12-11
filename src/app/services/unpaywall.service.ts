@@ -16,6 +16,9 @@ import * as UnpaywallLib from 'es6-3i-unpaywall';
 
 // Recorded when the Unpaywall request fails before any HTTP response (e.g. offline, CORS).
 const NETWORK_ERROR_STATUS = 0;
+// Unpaywall's answer to an email it does not accept ("Please use your own email address in API
+// calls"), e.g. a placeholder or malformed address.
+const EMAIL_REJECTED_STATUS = 422;
 
 /**
  * This Service is responsible for initiating the call to the Unpaywall endpoint
@@ -42,6 +45,9 @@ export class UnpaywallService {
   // failure (404, 5xx, 429, network error) as an empty result, so our fetcher records the status
   // to tell a definitive answer apart from a transient failure.
   private readonly responseStatusByDoi = new Map<string, number>();
+
+  // The rejected-email warning is logged once per page load, not once per lookup.
+  private emailRejectionWarned = false;
 
   constructor(
     private configService: ConfigService,
@@ -203,13 +209,17 @@ export class UnpaywallService {
    * campus 1 has none. Returns '' when there is no library ID either.
    */
   private getUnpaywallEmail(): string {
-    const configured = String(this.configService.getEmailAddressKey() ?? '').trim();
+    const configured = this.getConfiguredEmail();
     if (configured) {
       return configured;
     }
     const libraryId =
       this.configService.getLibraryId() || this.configService.getCampuses()[0]?.libraryId;
     return libraryId ? `support+libkey${libraryId}@thirdiron.com` : '';
+  }
+
+  private getConfiguredEmail(): string {
+    return String(this.configService.getEmailAddressKey() ?? '').trim();
   }
 
   private recordResponseStatus(input: unknown, status: number): void {
@@ -223,13 +233,17 @@ export class UnpaywallService {
 
   /**
    * Passes the result through when the Unpaywall request got a definitive answer: 200, or 404
-   * (Unpaywall has no record of the DOI). Otherwise (5xx, 429, network error) throws, so the
-   * result is not cached and the next lookup for this DOI retries. When no status was recorded
-   * (the client did not go through our fetcher), there is nothing to go on, so the result is kept.
+   * (Unpaywall has no record of the DOI). Otherwise (5xx, 429, 422, network error) throws, so the
+   * result is not cached and the next lookup for this DOI retries. A 422 means Unpaywall rejected
+   * our email, which also logs a config warning. When no status was recorded (the client did not
+   * go through our fetcher), there is nothing to go on, so the result is kept.
    */
   private failIfNotDefinitive(doiUnencoded: string, unpaywallUrls: UnpaywallUrls): UnpaywallUrls {
     const status = this.responseStatusByDoi.get(doiUnencoded);
     this.responseStatusByDoi.delete(doiUnencoded);
+    if (status === EMAIL_REJECTED_STATUS) {
+      this.warnEmailRejected();
+    }
     if (status !== undefined && status !== 200 && status !== 404) {
       const error: Error & { status?: number } = new Error(
         `Unpaywall request failed with status ${status}`
@@ -238,6 +252,23 @@ export class UnpaywallService {
       throw error;
     }
     return unpaywallUrls;
+  }
+
+  /** Logs once per page load, with the email that was sent and where it came from. */
+  private warnEmailRejected(): void {
+    if (this.emailRejectionWarned) {
+      return;
+    }
+    this.emailRejectionWarned = true;
+    const email = this.getUnpaywallEmail();
+    const source = this.getConfiguredEmail()
+      ? `the email "${email}" from unpaywallEmailAddressKey`
+      : `the fallback email "${email}"`;
+    // eslint-disable-next-line no-console
+    console.warn(
+      `[TI-NDE] Unpaywall rejected ${source} (HTTP ${EMAIL_REJECTED_STATUS}), so Unpaywall links ` +
+        'cannot be shown. Set unpaywallEmailAddressKey to a valid institutional email address.'
+    );
   }
 
   private unpaywallUrlsToDisplayInfo(

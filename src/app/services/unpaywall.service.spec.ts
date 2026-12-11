@@ -315,6 +315,7 @@ describe('UnpaywallService', () => {
 
   describe('makeUnpaywallCall (email sent to Unpaywall, real Unpaywall client)', () => {
     let fetchSpy: jasmine.Spy;
+    let warnSpy: jasmine.Spy;
 
     const useConfig = (overrides: Record<string, unknown>) => {
       TestBed.resetTestingModule();
@@ -349,7 +350,7 @@ describe('UnpaywallService', () => {
       fetchSpy = spyOn(window, 'fetch').and.callFake(() =>
         Promise.resolve(new Response('{}', { status: 404 }))
       );
-      spyOn(console, 'warn'); // config warnings from the multi-campus test
+      warnSpy = spyOn(console, 'warn'); // also catches config warnings from the multi-campus test
     });
 
     it('sends the configured unpaywallEmailAddressKey instead of the library default', async () => {
@@ -428,6 +429,76 @@ describe('UnpaywallService', () => {
       useConfig({ unpaywallEmailAddressKey: undefined, libraryId: undefined });
 
       expect(await requestedEmails()).toEqual(['info@thirdiron.com']);
+    });
+
+    describe('when Unpaywall rejects the email (HTTP 422)', () => {
+      const lookUp = (doi: string) =>
+        firstValueFrom(
+          service.makeUnpaywallCall(
+            { status: 404, body: { data: {} } } as any,
+            DEFAULT_DISPLAY_WATERFALL_RESPONSE,
+            doi
+          )
+        );
+      const rejectionWarnings = () =>
+        warnSpy.calls
+          .allArgs()
+          .map(([message]) => String(message))
+          .filter(message => message.includes('Unpaywall rejected'));
+
+      beforeEach(() => {
+        fetchSpy.and.callFake(() =>
+          Promise.resolve(
+            new Response(JSON.stringify({ error: true, HTTP_status_code: 422 }), { status: 422 })
+          )
+        );
+      });
+
+      it('logs one [TI-NDE] warning per page load, with the configured email', async () => {
+        useEmail('placeholder@example.edu');
+
+        await lookUp('10.1/a');
+        await lookUp('10.1/b');
+
+        expect(rejectionWarnings()).toEqual([
+          '[TI-NDE] Unpaywall rejected the email "placeholder@example.edu" from ' +
+            'unpaywallEmailAddressKey (HTTP 422), so ' +
+            'Unpaywall links cannot be shown. Set unpaywallEmailAddressKey to a valid institutional ' +
+            'email address.',
+        ]);
+      });
+
+      it('names the fallback email when no email is configured', async () => {
+        useEmail(undefined);
+
+        await lookUp('10.1/a');
+
+        expect(rejectionWarnings().length).toBe(1);
+        expect(rejectionWarnings()[0]).toContain(
+          'the fallback email "support+libkey222@thirdiron.com"'
+        );
+      });
+
+      it('shows no Unpaywall link and does not cache the rejection', async () => {
+        useEmail('placeholder@example.edu');
+
+        const result = await lookUp('10.1/a');
+        await lookUp('10.1/a');
+
+        expect(result).toEqual(DEFAULT_DISPLAY_WATERFALL_RESPONSE);
+        expect(fetchSpy).toHaveBeenCalledTimes(2);
+      });
+    });
+
+    it('does not log the rejected-email warning for other failures', async () => {
+      useEmail('library@example.edu');
+      fetchSpy.and.callFake(() => Promise.resolve(new Response('{}', { status: 500 })));
+
+      await requestedUrl();
+
+      expect(warnSpy.calls.allArgs().some(([m]) => String(m).includes('Unpaywall rejected'))).toBe(
+        false
+      );
     });
   });
 
