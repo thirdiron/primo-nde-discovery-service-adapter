@@ -182,7 +182,7 @@ describe('UnpaywallService', () => {
       expect(getUnpaywallUrls.calls.allArgs()).toEqual([['10.1/a'], ['10.1/b']]);
     });
 
-    it('does not cache a failed request, so the next call retries', async () => {
+    it('does not cache a request the client rejects, so the next call retries', async () => {
       getUnpaywallUrls.and.returnValues(
         Promise.reject(new Error('network')),
         Promise.resolve(unpaywallUrls)
@@ -210,6 +210,106 @@ describe('UnpaywallService', () => {
       expect(getUnpaywallUrls).toHaveBeenCalledTimes(1);
       expect(avoidingCampus).toEqual(DEFAULT_DISPLAY_WATERFALL_RESPONSE);
       expect(otherCampus.mainButtonType).toBe(ButtonType.UnpaywallArticleLink);
+    });
+  });
+
+  describe('makeUnpaywallCall (caching by response status, real Unpaywall client)', () => {
+    // The es6-3i-unpaywall library resolves every failed request as an empty result, so these
+    // tests run the real library against a fake `fetch` to cover how each status is cached.
+    const openAccessUrl = 'https://example.com/oa-article';
+    const openAccessBody = {
+      genre: 'journal-article',
+      oa_status: 'gold',
+      best_oa_location: {
+        host_type: 'repository',
+        version: 'publishedVersion',
+        url_for_landing_page: openAccessUrl,
+      },
+    };
+    const respond = (status: number, body: object = {}) =>
+      Promise.resolve(new Response(JSON.stringify(body), { status }));
+
+    let fetchSpy: jasmine.Spy;
+
+    beforeEach(() => {
+      fetchSpy = spyOn(window, 'fetch');
+      spyOn(console, 'log'); // the library logs network errors
+    });
+
+    const call = (doi = '10.1038%2Fabc') =>
+      firstValueFrom(
+        service.makeUnpaywallCall(
+          { status: 404, body: { data: {} } } as any,
+          DEFAULT_DISPLAY_WATERFALL_RESPONSE,
+          doi
+        )
+      );
+
+    it('caches a 200 response', async () => {
+      fetchSpy.and.returnValue(respond(200, openAccessBody));
+
+      const first = await call();
+      const second = await call();
+
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      expect(first.mainUrl).toBe(openAccessUrl);
+      expect(second.mainUrl).toBe(openAccessUrl);
+    });
+
+    it('caches a 404 (Unpaywall has no record of the DOI)', async () => {
+      fetchSpy.and.returnValue(respond(404));
+
+      const first = await call();
+      const second = await call();
+
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      expect(first).toEqual(DEFAULT_DISPLAY_WATERFALL_RESPONSE);
+      expect(second).toEqual(DEFAULT_DISPLAY_WATERFALL_RESPONSE);
+    });
+
+    for (const status of [500, 503, 429]) {
+      it(`does not cache a ${status}, so the next call retries`, async () => {
+        fetchSpy.and.returnValues(respond(status), respond(200, openAccessBody));
+
+        const failed = await call();
+        const retried = await call();
+
+        expect(fetchSpy).toHaveBeenCalledTimes(2);
+        expect(failed).toEqual(DEFAULT_DISPLAY_WATERFALL_RESPONSE);
+        expect(retried.mainUrl).toBe(openAccessUrl);
+      });
+    }
+
+    it('does not cache a network error, so the next call retries', async () => {
+      fetchSpy.and.returnValues(
+        Promise.reject(new TypeError('Failed to fetch')),
+        respond(200, openAccessBody)
+      );
+
+      const failed = await call();
+      const retried = await call();
+
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+      expect(failed).toEqual(DEFAULT_DISPLAY_WATERFALL_RESPONSE);
+      expect(retried.mainUrl).toBe(openAccessUrl);
+    });
+
+    it('tracks the status per DOI when lookups overlap', async () => {
+      fetchSpy.and.callFake((url: string) =>
+        url.includes(encodeURIComponent('10.1/failing'))
+          ? respond(500)
+          : respond(200, openAccessBody)
+      );
+
+      const [failing, working] = await Promise.all([call('10.1/failing'), call('10.1/working')]);
+      await call('10.1/failing');
+      await call('10.1/working');
+
+      expect(failing).toEqual(DEFAULT_DISPLAY_WATERFALL_RESPONSE);
+      expect(working.mainUrl).toBe(openAccessUrl);
+      const requested = fetchSpy.calls.allArgs().map(([url]) => decodeURIComponent(url));
+      expect(requested.filter(url => url.includes('10.1/failing')).length).toBe(2);
+      expect(requested.filter(url => url.includes('10.1/working')).length).toBe(1);
     });
   });
 

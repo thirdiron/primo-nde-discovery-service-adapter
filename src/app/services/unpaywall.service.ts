@@ -14,6 +14,9 @@ import { ResponseCache } from '../shared/response-cache';
 // @ts-ignore - external library without TypeScript definitions
 import * as UnpaywallLib from 'es6-3i-unpaywall';
 
+// Recorded when the Unpaywall request fails before any HTTP response (e.g. offline, CORS).
+const NETWORK_ERROR_STATUS = 0;
+
 /**
  * This Service is responsible for initiating the call to the Unpaywall endpoint
  * through the es6-3i-unpaywall library. The library will process the response to determine
@@ -28,11 +31,17 @@ export class UnpaywallService {
   private unpaywallClient: any;
 
   // Unpaywall results keyed by DOI. They do not depend on the library, so in a multi-campus view
-  // every campus that falls back to Unpaywall shares one request per DOI.
+  // every campus that falls back to Unpaywall shares one request per DOI. Only definitive answers
+  // (200, or 404 for an unknown DOI) are cached; transient failures are retried.
   private readonly unpaywallCache = new ResponseCache(
     HttpService.CACHE_TTL_MS,
     UnpaywallService.MAX_CACHED_RESPONSES
   );
+
+  // HTTP status of each Unpaywall response, keyed by decoded DOI. The library resolves every
+  // failure (404, 5xx, 429, network error) as an empty result, so our fetcher records the status
+  // to tell a definitive answer apart from a transient failure.
+  private readonly responseStatusByDoi = new Map<string, number>();
 
   constructor(
     private configService: ConfigService,
@@ -83,7 +92,7 @@ export class UnpaywallService {
         // URL-encodes the DOI. Our upstream `SearchEntityService.getDoi()` returns an encoded DOI
         // for TI API paths, so we decode here to prevent double-encoding (%2F -> %252F).
         return from(this.unpaywallClient.getUnpaywallUrls(doiUnencoded) as Promise<UnpaywallUrls>);
-      })
+      }).pipe(map(unpaywallUrls => this.failIfNotDefinitive(doiUnencoded, unpaywallUrls)))
     );
 
     return unpaywallUrls$.pipe(
@@ -142,10 +151,21 @@ export class UnpaywallService {
       return;
     }
 
-    // Adapter to let the es6-3i-unpaywall library use the browser fetch API
+    // Adapter to let the es6-3i-unpaywall library use the browser fetch API. It also records each
+    // response's status, which the library does not expose (see failIfNotDefinitive).
     const fetcher = {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      fetch: (input: any, init?: any) => fetch(input, init),
+      fetch: (input: any, init?: any) =>
+        fetch(input, init).then(
+          response => {
+            this.recordResponseStatus(input, response.status);
+            return response;
+          },
+          error => {
+            this.recordResponseStatus(input, NETWORK_ERROR_STATUS);
+            throw error;
+          }
+        ),
     };
 
     const lib: any = UnpaywallLib as any;
@@ -153,6 +173,34 @@ export class UnpaywallService {
     this.debugLog.debug('Unpaywall.initClient', {
       ready: !!this.unpaywallClient?.getUnpaywallUrls,
     });
+  }
+
+  private recordResponseStatus(input: unknown, status: number): void {
+    const url = typeof input === 'string' ? input : (input as { url?: string })?.url;
+    // The library requests `/v2/<encodeURIComponent(doi)>?email=…`.
+    const encodedDoi = /\/v2\/([^?#]+)/.exec(url ?? '')?.[1];
+    if (encodedDoi) {
+      this.responseStatusByDoi.set(this.decodeDoiForUnpaywall(encodedDoi), status);
+    }
+  }
+
+  /**
+   * Passes the result through when the Unpaywall request got a definitive answer: 200, or 404
+   * (Unpaywall has no record of the DOI). Otherwise (5xx, 429, network error) throws, so the
+   * result is not cached and the next lookup for this DOI retries. When no status was recorded
+   * (the client did not go through our fetcher), there is nothing to go on, so the result is kept.
+   */
+  private failIfNotDefinitive(doiUnencoded: string, unpaywallUrls: UnpaywallUrls): UnpaywallUrls {
+    const status = this.responseStatusByDoi.get(doiUnencoded);
+    this.responseStatusByDoi.delete(doiUnencoded);
+    if (status !== undefined && status !== 200 && status !== 404) {
+      const error: Error & { status?: number } = new Error(
+        `Unpaywall request failed with status ${status}`
+      );
+      error.status = status;
+      throw error;
+    }
+    return unpaywallUrls;
   }
 
   private unpaywallUrlsToDisplayInfo(
