@@ -38,7 +38,7 @@
         class="ti-dropdown-toggle"
         mat-button
         [matMenuTriggerFor]="stackedDropdownMenu"
-        aria-label="Open additional links menu"
+        [attr.aria-label]="menuToggleAriaLabel()"
       >
         <span class="mat-mdc-select-arrow-wrapper" aria-hidden="true">
           <span class="mat-mdc-select-arrow">
