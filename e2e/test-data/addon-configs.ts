@@ -31,10 +31,41 @@ export const BASE_CONFIG: AddonConfig = {
   articleAcceptedManuscriptArticleLinkViaUnpaywallEnabled: 'false',
 };
 
+// Multi-campus: up to 3 campuses, each with a library ID, an API key and a label prefix.
+// Campus 1 keeps BASE_CONFIG's library and key, so the article mocks for 222 still apply.
+export const CAMPUSES = [
+  { libraryId: BASE_CONFIG['libraryId'], apiKey: BASE_CONFIG['apiKey'], prefix: 'NTK:' },
+  { libraryId: '333', apiKey: 'e2e-campus-2-key', prefix: 'VSCHT:' },
+  { libraryId: '444', apiKey: 'e2e-campus-3-key', prefix: 'UOCHB:' },
+] as const;
+
+/**
+ * The config keys for one campus: `libraryId`, `apiKey` and `campusLabelPrefix` for campus 1,
+ * `campus<n>LibraryId`, `campus<n>ApiKey` and `campus<n>LabelPrefix` for campuses 2 and 3.
+ */
+export function campusKeys(campus: 1 | 2 | 3): AddonConfig {
+  const { libraryId, apiKey, prefix } = CAMPUSES[campus - 1];
+  return campus === 1
+    ? { libraryId, apiKey, campusLabelPrefix: prefix }
+    : {
+        [`campus${campus}LibraryId`]: libraryId,
+        [`campus${campus}ApiKey`]: apiKey,
+        [`campus${campus}LabelPrefix`]: prefix,
+      };
+}
+
+const TWO_CAMPUSES: AddonConfig = { ...BASE_CONFIG, ...campusKeys(1), ...campusKeys(2) };
+
 export const SCENARIOS = {
   // "Read Article" only appears next to "Download PDF" when showFormatChoice is on.
   noStackWithFormatChoice: { ...BASE_CONFIG, showFormatChoice: 'true' },
   noStackPdfLinkDisabled: { ...BASE_CONFIG, articlePDFDownloadLinkEnabled: 'false' },
   noStackRetractionDisabled: { ...BASE_CONFIG, articleRetractionWatchEnabled: 'false' },
   stackPlusBrowzineBase: { ...BASE_CONFIG, viewOption: 'stack-plus-browzine' },
+
+  // multi-campus scenarios
+  twoCampusNoStack: TWO_CAMPUSES,
+  threeCampusNoStack: { ...TWO_CAMPUSES, ...campusKeys(3) },
+  twoCampusStackPlusBrowzine: { ...TWO_CAMPUSES, viewOption: 'stack-plus-browzine' },
+  twoCampusSingleStack: { ...TWO_CAMPUSES, viewOption: 'single-stack' },
 } satisfies Record<string, AddonConfig>;
