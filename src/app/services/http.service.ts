@@ -114,6 +114,21 @@ export class HttpService {
     return data;
   }
 
+  /**
+   * The notice URL of the first flagged journal in a journal search response, or ''. Unlike
+   * getData, this looks at every journal, not just BrowZine-enabled ones: a journal without
+   * BrowZine can still be flagged.
+   */
+  getProblematicJournalNoticeUrl(response: ApiResult): string {
+    const data = response?.body?.data;
+    if (!Array.isArray(data)) {
+      return '';
+    }
+    return (
+      data.find(journal => journal?.problematicJournalNoticeUrl)?.problematicJournalNoticeUrl ?? ''
+    );
+  }
+
   getIncludedJournal(response: ApiResult): JournalData | null {
     let journal = null;
 

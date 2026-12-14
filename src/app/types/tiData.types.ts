@@ -45,6 +45,8 @@ export interface JournalData {
   externalLink?: string;
   id: number;
   issn: string;
+  // Present when the journal is flagged and the library's Problematic Publishers subscription is active.
+  problematicJournalNoticeUrl?: string;
   sjrValue: number;
   title: string;
   type: string;

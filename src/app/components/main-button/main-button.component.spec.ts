@@ -200,6 +200,26 @@ describe('MainButtonComponent', () => {
     });
   });
 
+  it('should have expected button properties for the journal-level Problematic Journal notice', async () => {
+    componentRef.setInput('url', 'www.test.com');
+    componentRef.setInput('buttonType', ButtonType.ProblematicJournal);
+
+    fixture.autoDetectChanges();
+
+    buttonElement = fixture.nativeElement;
+
+    await fixture.whenStable();
+
+    validateButtonProps(buttonElement, {
+      mainAriaLabel: 'Problematic Journal',
+      mainButtonText: 'Problematic Journal',
+      mainColor: 'sys-primary',
+      mainIcon: IconType.ArticleAlert,
+      mainUrl: 'www.test.com',
+      mainButtonType: ButtonType.ProblematicJournal,
+    });
+  });
+
   it('should have expected button properties for Unpaywall direct to pdf', async () => {
     componentRef.setInput('url', 'www.test.com');
     componentRef.setInput('buttonType', ButtonType.UnpaywallDirectToPDF);
@@ -351,6 +371,29 @@ describe('MainButtonComponent', () => {
 
       customComponentRef.setInput('url', 'www.test.com');
       customComponentRef.setInput('buttonType', ButtonType.ProblematicJournalArticle);
+      customFixture.autoDetectChanges();
+      await customFixture.whenStable();
+
+      const customButtonElement = customFixture.nativeElement;
+      const buttonTextSpan = customButtonElement.querySelector('[data-testid="ti-button-text"]')!;
+      expect(buttonTextSpan.textContent).toContain('Custom Problematic Journal Notice');
+    });
+
+    it('should display the same custom text for the journal-level Problematic Journal button', async () => {
+      const customMockTranslationService = {
+        getTranslatedText$: (key: string, fallback: string) => {
+          const customTranslations: { [key: string]: string } = {
+            'LibKey.problematicJournalText': 'Custom Problematic Journal Notice',
+          };
+          return of(customTranslations[key] || fallback);
+        },
+      };
+      const testBed = await createTestModule(customMockTranslationService);
+      const customFixture = testBed.createComponent(MainButtonComponent);
+      const customComponentRef = customFixture.componentRef;
+
+      customComponentRef.setInput('url', 'www.test.com');
+      customComponentRef.setInput('buttonType', ButtonType.ProblematicJournal);
       customFixture.autoDetectChanges();
       await customFixture.whenStable();
 
