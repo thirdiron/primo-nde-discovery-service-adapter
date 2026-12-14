@@ -8,10 +8,13 @@ import { EntityType } from '../shared/entity-type.enum';
 import { ApiResult, ArticleData, JournalData } from '../types/tiData.types';
 import { DisplayWaterfallResponse } from '../types/displayWaterfallResponse.types';
 import { SearchEntity } from '../types/searchEntity.types';
-import { firstValueFrom, of } from 'rxjs';
+import { firstValueFrom, last, of } from 'rxjs';
 import { ButtonType } from '../shared/button-type.enum';
 import { MOCK_MODULE_PARAMETERS } from './config.service.spec';
 import { UnpaywallService } from './unpaywall.service';
+import { DEFAULT_DISPLAY_WATERFALL_RESPONSE } from '../shared/displayWaterfall.constants';
+import { CampusConfig, CampusDisplayInfo } from '../types/campusConfig.types';
+import { UnpaywallUrls } from '../types/unpaywall.types';
 
 const authToken = 'a9c7fb8f-9758-4ff9-9dc9-fcb4cbf32724';
 const baseUrl = 'https://public-api.thirdiron.com/public/v1/libraries/222';
@@ -532,6 +535,194 @@ describe('ButtonInfoService', () => {
           ButtonType.DirectToPDF
         );
         expect(shouldMakeCall).toBeFalse();
+      });
+    });
+  });
+
+  describe('campuses', () => {
+    const campus2ApiKey = 'campus-2-key';
+    const campus2BaseUrl = 'https://public-api.thirdiron.com/public/v1/libraries/333';
+    const campus2ArticlePath = `${campus2BaseUrl}/articles/doi/10.1002%2Fijc.25451?include=journal,library&access_token=${campus2ApiKey}`;
+    const campus2JournalPath = `${campus2BaseUrl}/search?issns=00284793&access_token=${campus2ApiKey}`;
+    const campus2: CampusConfig = {
+      index: 2,
+      libraryId: '333',
+      apiKey: campus2ApiKey,
+      labelPrefix: 'B:',
+    };
+    const multiCampusConfig = {
+      ...MOCK_MODULE_PARAMETERS,
+      campusLabelPrefix: 'A:',
+      campus2LibraryId: '333',
+      campus2ApiKey,
+      campus2LabelPrefix: 'B:',
+    };
+    // The shared `articleData` fixture carries a retraction notice. Strip the alerts so the
+    // waterfall reaches the PDF button for a library that has the article.
+    const articleDataWithoutAlerts: ArticleData = {
+      ...articleData,
+      retractionNoticeUrl: '',
+      expressionOfConcernNoticeUrl: '',
+      problematicJournalArticleNoticeUrl: '',
+    };
+    const defaultArticleInfo = {
+      ...DEFAULT_DISPLAY_WATERFALL_RESPONSE,
+      entityType: EntityType.Article,
+    };
+    const defaultJournalInfo = {
+      ...DEFAULT_DISPLAY_WATERFALL_RESPONSE,
+      entityType: EntityType.Journal,
+    };
+
+    const useMultiCampusConfig = async () => {
+      await createTestModule(multiCampusConfig);
+      httpTesting = TestBed.inject(HttpTestingController);
+      service = TestBed.inject(ButtonInfoService);
+    };
+
+    const summarize = (results: CampusDisplayInfo[]) =>
+      results.map(({ campus, displayInfo }) => [campus.index, displayInfo.mainButtonType]);
+
+    const openAccessUrl = 'https://example.com/oa-article';
+    // Stands in for the es6-3i-unpaywall client so no real Unpaywall request is made.
+    const stubUnpaywallClient = () => {
+      const getUnpaywallUrls = jasmine.createSpy('getUnpaywallUrls').and.returnValue(
+        Promise.resolve({
+          linkHostType: 'repository',
+          articleLinkUrl: openAccessUrl,
+        } as UnpaywallUrls)
+      );
+      (TestBed.inject(UnpaywallService) as any).unpaywallClient = { getUnpaywallUrls };
+      return getUnpaywallUrls;
+    };
+
+    describe('#getDisplayInfo with a campus', () => {
+      it('looks the article up in the campus library', async () => {
+        const result = firstValueFrom(service.getDisplayInfo(articleSearchEntity, campus2));
+        httpTesting.expectOne(campus2ArticlePath).flush({ data: articleDataWithoutAlerts });
+
+        expect((await result).mainButtonType).toBe(ButtonType.DirectToPDF);
+      });
+
+      it('looks the journal up in the campus library', async () => {
+        const result = firstValueFrom(service.getDisplayInfo(journalSearchEntity, campus2));
+        httpTesting.expectOne(campus2JournalPath).flush({ data: journalData[0] });
+
+        expect((await result).showBrowzineButton).toBeTrue();
+      });
+    });
+
+    describe('journal lookup errors', () => {
+      it('settles a journal 404 with no Third Iron content instead of erroring', async () => {
+        const result = firstValueFrom(service.getDisplayInfo(journalSearchEntity));
+        httpTesting.expectOne(journalPath).flush(null, { status: 404, statusText: 'Not Found' });
+
+        expect(await result).toEqual(defaultJournalInfo);
+      });
+
+      it('settles a journal server error with no Third Iron content instead of erroring', async () => {
+        const result = firstValueFrom(service.getDisplayInfo(journalSearchEntity));
+        httpTesting.expectOne(journalPath).flush(null, { status: 500, statusText: 'Server Error' });
+
+        expect(await result).toEqual(defaultJournalInfo);
+      });
+    });
+
+    describe('#getCampusDisplayInfo', () => {
+      it('returns one result for campus 1, unprefixed, in single-campus mode', async () => {
+        const result = firstValueFrom(service.getCampusDisplayInfo(articleSearchEntity));
+        httpTesting.expectOne(articlePath).flush({ data: articleData });
+
+        const [campusResult, ...rest] = await result;
+        expect(rest).toEqual([]);
+        expect(campusResult.campus).toEqual({
+          index: 1,
+          libraryId: '222',
+          apiKey: authToken,
+          labelPrefix: '',
+        });
+        expect(campusResult.displayInfo.mainButtonType).toBe(ButtonType.Retraction);
+      });
+
+      it('runs the waterfall per campus and emits as each settles, in campus order', async () => {
+        await useMultiCampusConfig();
+        stubUnpaywallClient();
+        const emissions: ReturnType<typeof summarize>[] = [];
+        const completed = new Promise<void>(resolve =>
+          service.getCampusDisplayInfo(articleSearchEntity).subscribe({
+            next: results => emissions.push(summarize(results)),
+            complete: resolve,
+          })
+        );
+
+        // Both campuses are requested up front; campus 2 settles first.
+        const campus1Request = httpTesting.expectOne(articlePath);
+        httpTesting.expectOne(campus2ArticlePath).flush({ data: articleDataWithoutAlerts });
+        expect(emissions).toEqual([[[2, ButtonType.DirectToPDF]]]);
+
+        // Campus 1's library does not have the article, so it falls back to Unpaywall.
+        campus1Request.flush(null, { status: 404, statusText: 'Not Found' });
+        await completed;
+
+        expect(emissions).toEqual([
+          [[2, ButtonType.DirectToPDF]],
+          [
+            [1, ButtonType.UnpaywallArticleLink],
+            [2, ButtonType.DirectToPDF],
+          ],
+        ]);
+      });
+
+      it('keeps the other campuses when one campus lookup fails', async () => {
+        await useMultiCampusConfig();
+        const result = firstValueFrom(
+          service.getCampusDisplayInfo(articleSearchEntity).pipe(last())
+        );
+
+        httpTesting.expectOne(articlePath).flush(null, { status: 500, statusText: 'Error' });
+        httpTesting.expectOne(campus2ArticlePath).flush({ data: articleDataWithoutAlerts });
+
+        const [campus1Result, campus2Result] = await result;
+        expect(campus1Result.displayInfo).toEqual(defaultArticleInfo);
+        expect(campus2Result.displayInfo.mainButtonType).toBe(ButtonType.DirectToPDF);
+      });
+
+      it('keeps the other campuses when one journal lookup fails', async () => {
+        await useMultiCampusConfig();
+        const result = firstValueFrom(
+          service.getCampusDisplayInfo(journalSearchEntity).pipe(last())
+        );
+
+        httpTesting.expectOne(journalPath).flush({ data: journalData[0] });
+        httpTesting
+          .expectOne(campus2JournalPath)
+          .flush(null, { status: 404, statusText: 'Not Found' });
+
+        const [campus1Result, campus2Result] = await result;
+        expect(campus1Result.displayInfo.showBrowzineButton).toBeTrue();
+        expect(campus2Result.displayInfo).toEqual(defaultJournalInfo);
+      });
+
+      it('gives every campus that falls back to Unpaywall the result of one Unpaywall request', async () => {
+        await useMultiCampusConfig();
+        const getUnpaywallUrls = stubUnpaywallClient();
+
+        const result = firstValueFrom(
+          service.getCampusDisplayInfo(articleSearchEntity).pipe(last())
+        );
+        httpTesting.expectOne(articlePath).flush(null, { status: 404, statusText: 'Not Found' });
+        httpTesting
+          .expectOne(campus2ArticlePath)
+          .flush(null, { status: 404, statusText: 'Not Found' });
+
+        const results = await result;
+        expect(getUnpaywallUrls).toHaveBeenCalledTimes(1);
+        expect(
+          results.map(({ campus, displayInfo }) => [campus.index, displayInfo.mainUrl])
+        ).toEqual([
+          [1, openAccessUrl],
+          [2, openAccessUrl],
+        ]);
       });
     });
   });

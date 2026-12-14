@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 
 import { ConfigService } from './config.service';
+import { CampusConfig } from '../types/campusConfig.types';
 
 // Mock module parameters that can be reused across test files
 export const MOCK_MODULE_PARAMETERS = {
@@ -498,6 +499,266 @@ describe('ConfigService', () => {
     });
   });
 
+  describe('getApiUrl / getApiKey with a campus', () => {
+    const campus: CampusConfig = {
+      index: 2,
+      libraryId: '1939',
+      apiKey: 'campus-2-key',
+      labelPrefix: 'MIYMTO:',
+    };
+
+    it('should build the API URL from the campus library ID', () => {
+      expect(service.getApiUrl(campus)).toBe(
+        'https://public-api.thirdiron.com/public/v1/libraries/1939'
+      );
+    });
+
+    it('should return the campus API key', () => {
+      expect(service.getApiKey(campus)).toBe('campus-2-key');
+    });
+  });
+
+  describe('campuses', () => {
+    const CAMPUS_1 = { libraryId: '222', apiKey: 'key-one', campusLabelPrefix: 'NTK:' };
+    const CAMPUS_2 = {
+      campus2LibraryId: '1939',
+      campus2ApiKey: 'key-two',
+      campus2LabelPrefix: 'VSCHT:',
+    };
+    const CAMPUS_3 = {
+      campus3LibraryId: '3540',
+      campus3ApiKey: 'key-three',
+      campus3LabelPrefix: 'UOCHB:',
+    };
+    const SECRET_VALUES = ['key-one', 'key-two', 'key-three', 'key-four'];
+
+    let warnSpy: jasmine.Spy;
+
+    const createService = async (config: any) => {
+      const testBed = await createTestModule({ ...MOCK_MODULE_PARAMETERS, ...config });
+      return testBed.inject(ConfigService);
+    };
+
+    const warnings = (): string[] => warnSpy.calls.allArgs().map(args => String(args[0]));
+
+    beforeEach(() => {
+      warnSpy = spyOn(console, 'warn');
+    });
+
+    afterEach(() => {
+      // Config warnings must name keys only, never values.
+      for (const warning of warnings()) {
+        for (const secret of SECRET_VALUES) {
+          expect(warning).not.toContain(secret);
+        }
+      }
+    });
+
+    describe('single-campus mode', () => {
+      it('should return campus 1 from libraryId / apiKey with no prefix', () => {
+        expect(service.getCampuses()).toEqual([
+          {
+            index: 1,
+            libraryId: '222',
+            apiKey: 'a9c7fb8f-9758-4ff9-9dc9-fcb4cbf32724',
+            labelPrefix: '',
+          },
+        ]);
+        expect(service.isMultiCampus()).toBeFalse();
+        expect(warnSpy).not.toHaveBeenCalled();
+      });
+
+      it('should ignore campusLabelPrefix when only one campus is configured', async () => {
+        const testService = await createService(CAMPUS_1);
+
+        expect(testService.isMultiCampus()).toBeFalse();
+        expect(testService.getCampuses()[0].labelPrefix).toBe('');
+        expect(warnSpy).not.toHaveBeenCalled();
+      });
+
+      it('should accept a numeric libraryId', async () => {
+        const testService = await createService({ libraryId: 222 });
+
+        expect(testService.getCampuses()[0].libraryId).toBe('222');
+      });
+    });
+
+    describe('multi-campus mode', () => {
+      it('should return two fully configured campuses in order', async () => {
+        const testService = await createService({ ...CAMPUS_1, ...CAMPUS_2 });
+
+        expect(testService.isMultiCampus()).toBeTrue();
+        expect(testService.getCampuses()).toEqual([
+          { index: 1, libraryId: '222', apiKey: 'key-one', labelPrefix: 'NTK:' },
+          { index: 2, libraryId: '1939', apiKey: 'key-two', labelPrefix: 'VSCHT:' },
+        ]);
+        expect(warnSpy).not.toHaveBeenCalled();
+      });
+
+      it('should return three fully configured campuses in order', async () => {
+        const testService = await createService({ ...CAMPUS_1, ...CAMPUS_2, ...CAMPUS_3 });
+
+        expect(testService.isMultiCampus()).toBeTrue();
+        expect(testService.getCampuses().map(campus => campus.index)).toEqual([1, 2, 3]);
+        expect(testService.getCampuses().map(campus => campus.labelPrefix)).toEqual([
+          'NTK:',
+          'VSCHT:',
+          'UOCHB:',
+        ]);
+      });
+
+      it('should trim prefixes, library IDs and API keys', async () => {
+        const testService = await createService({
+          ...CAMPUS_1,
+          campusLabelPrefix: '  NTK: ',
+          campus2LibraryId: ' 1939 ',
+          campus2ApiKey: ' key-two ',
+          campus2LabelPrefix: 'VSCHT: ',
+        });
+
+        expect(testService.getCampuses()).toEqual([
+          { index: 1, libraryId: '222', apiKey: 'key-one', labelPrefix: 'NTK:' },
+          { index: 2, libraryId: '1939', apiKey: 'key-two', labelPrefix: 'VSCHT:' },
+        ]);
+      });
+
+      it('should ignore keys for a 4th campus and warn with the key names', async () => {
+        const testService = await createService({
+          ...CAMPUS_1,
+          ...CAMPUS_2,
+          ...CAMPUS_3,
+          campus4LibraryId: '4444',
+          campus4ApiKey: 'key-four',
+          campus4LabelPrefix: 'FOUR:',
+        });
+
+        expect(testService.getCampuses().map(campus => campus.index)).toEqual([1, 2, 3]);
+        expect(warnings().length).toBe(1);
+        expect(warnings()[0]).toContain('campus4LibraryId');
+        expect(warnings()[0]).toContain('campus4ApiKey');
+        expect(warnings()[0]).toContain('campus4LabelPrefix');
+        expect(warnings()[0]).toContain('at most 3 campuses');
+      });
+
+      it('should skip campus 1 when it has no prefix and two other campuses are complete', async () => {
+        const testService = await createService({
+          ...CAMPUS_1,
+          campusLabelPrefix: undefined,
+          ...CAMPUS_2,
+          ...CAMPUS_3,
+        });
+
+        expect(testService.isMultiCampus()).toBeTrue();
+        expect(testService.getCampuses().map(campus => campus.index)).toEqual([2, 3]);
+        expect(warnings().length).toBe(1);
+        expect(warnings()[0]).toContain('Skipping campus 1');
+        expect(warnings()[0]).toContain('campusLabelPrefix');
+      });
+
+      it('should skip a partly configured campus 2 and keep campus 3', async () => {
+        const testService = await createService({
+          ...CAMPUS_1,
+          ...CAMPUS_2,
+          campus2LabelPrefix: '',
+          ...CAMPUS_3,
+        });
+
+        expect(testService.isMultiCampus()).toBeTrue();
+        expect(testService.getCampuses().map(campus => campus.index)).toEqual([1, 3]);
+        expect(warnings().length).toBe(1);
+        expect(warnings()[0]).toContain('Skipping campus 2');
+        expect(warnings()[0]).toContain('campus2LabelPrefix');
+      });
+
+      it('should treat whitespace-only values as missing', async () => {
+        const testService = await createService({
+          ...CAMPUS_1,
+          ...CAMPUS_2,
+          campus2ApiKey: '   ',
+          ...CAMPUS_3,
+        });
+
+        expect(testService.getCampuses().map(campus => campus.index)).toEqual([1, 3]);
+        expect(warnings()[0]).toContain('campus2ApiKey');
+      });
+    });
+
+    describe('falling back to single-campus mode', () => {
+      it('should ignore campus 3 when campus 2 has no keys at all (a gap)', async () => {
+        const testService = await createService({ ...CAMPUS_1, ...CAMPUS_3 });
+
+        expect(testService.isMultiCampus()).toBeFalse();
+        expect(testService.getCampuses()).toEqual([
+          { index: 1, libraryId: '222', apiKey: 'key-one', labelPrefix: '' },
+        ]);
+        expect(warnings().length).toBe(1);
+        expect(warnings()[0]).toContain('Ignoring campus 3');
+        expect(warnings()[0]).toContain('campus3LibraryId');
+        expect(warnings()[0]).toContain('campus 2 has no keys');
+      });
+
+      it('should fall back when a partly configured campus 2 leaves only campus 1', async () => {
+        const testService = await createService({
+          ...CAMPUS_1,
+          ...CAMPUS_2,
+          campus2LabelPrefix: undefined,
+        });
+
+        expect(testService.isMultiCampus()).toBeFalse();
+        expect(testService.getCampuses()).toEqual([
+          { index: 1, libraryId: '222', apiKey: 'key-one', labelPrefix: '' },
+        ]);
+        expect(warnings().length).toBe(2);
+        expect(warnings()[0]).toContain('Skipping campus 2');
+        expect(warnings()[1]).toContain('Using single-campus mode');
+      });
+
+      it('should fall back to an unprefixed campus 1 when campus 1 has no prefix and only campus 2 is complete', async () => {
+        const testService = await createService({
+          ...CAMPUS_1,
+          campusLabelPrefix: undefined,
+          ...CAMPUS_2,
+        });
+
+        expect(testService.isMultiCampus()).toBeFalse();
+        expect(testService.getCampuses()).toEqual([
+          { index: 1, libraryId: '222', apiKey: 'key-one', labelPrefix: '' },
+        ]);
+        expect(warnings().length).toBe(1);
+        expect(warnings()[0]).toContain('Using single-campus mode');
+      });
+    });
+
+    it('should log config warnings only once per service instance', async () => {
+      const testService = await createService({ ...CAMPUS_1, ...CAMPUS_3 });
+
+      testService.getCampuses();
+      testService.isMultiCampus();
+      testService.getCampuses();
+
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('should not change getApiUrl() / getApiKey() with no campus argument', async () => {
+      const testService = await createService({ ...CAMPUS_1, ...CAMPUS_2 });
+
+      expect(testService.getApiUrl()).toBe(
+        'https://public-api.thirdiron.com/public/v1/libraries/222'
+      );
+      expect(testService.getApiKey()).toBe('key-one');
+    });
+
+    it('should trim the top-level library ID and API key with no campus, matching campus 1', async () => {
+      const testService = await createService({ libraryId: ' 222 ', apiKey: ' key-one ' });
+      const [campus1] = testService.getCampuses();
+
+      expect(testService.getLibraryId()).toBe('222');
+      expect(testService.getApiKey()).toBe('key-one');
+      expect(testService.getLibraryId()).toBe(testService.getLibraryId(campus1));
+      expect(testService.getApiKey()).toBe(testService.getApiKey(campus1));
+    });
+  });
+
   describe('getEmailAddressKey', () => {
     it('should return the correct email address key', () => {
       expect(service.getEmailAddressKey()).toBe('info@thirdiron.com');
@@ -665,5 +926,4 @@ describe('ConfigService', () => {
       expect(testService.showDirectToPDFLink()).toBeFalse();
     });
   });
-
 });

@@ -1,5 +1,5 @@
 import { Injectable } from '@angular/core';
-import { catchError, map, mergeMap, Observable, of, throwError } from 'rxjs';
+import { catchError, map, merge, mergeMap, Observable, of, scan, take, throwError } from 'rxjs';
 import { HttpService } from './http.service';
 import { SearchEntityService } from './search-entity.service';
 import { UnpaywallService } from './unpaywall.service';
@@ -14,6 +14,7 @@ import { PrimoAvailabilityHost, PrimoViewModel } from '../types/primoViewModel.t
 import { ViewOptionType } from '../shared/view-option.enum';
 import { DEFAULT_DISPLAY_WATERFALL_RESPONSE } from '../shared/displayWaterfall.constants';
 import { DebugLogService } from './debug-log.service';
+import { CampusConfig, CampusDisplayInfo } from '../types/campusConfig.types';
 
 export type PrimoLinkTextBundle = {
   htmlText: string;
@@ -48,10 +49,50 @@ export class ButtonInfoService {
     private debugLog: DebugLogService
   ) {}
 
-  getDisplayInfo(entity: SearchEntity): Observable<DisplayWaterfallResponse> {
+  /**
+   * Runs the display waterfall for every configured campus in parallel.
+   *
+   * Emits each time a campus settles, with the campuses settled so far in campus order, and
+   * completes once every campus has settled (the last emission has them all). This lets the
+   * caller render the campuses that have settled when its max-wait passes and drop the rest.
+   *
+   * A campus whose lookup fails settles with an empty (no Third Iron content) result, so one
+   * failing library never hides another.
+   */
+  getCampusDisplayInfo(entity: SearchEntity): Observable<CampusDisplayInfo[]> {
+    const campuses = this.configService.getCampuses();
+    const settled$ = campuses.map((campus, position) =>
+      this.getDisplayInfo(entity, campus).pipe(
+        take(1),
+        map(displayInfo => ({ position, result: { campus, displayInfo } }))
+      )
+    );
+
+    return merge(...settled$).pipe(
+      scan(
+        (byPosition, { position, result }) => {
+          const next = [...byPosition];
+          next[position] = result;
+          return next;
+        },
+        [] as (CampusDisplayInfo | undefined)[]
+      ),
+      map(byPosition => byPosition.filter((result): result is CampusDisplayInfo => !!result))
+    );
+  }
+
+  /**
+   * Runs the display waterfall for one record against one campus. With no campus, uses campus 1
+   * (`libraryId` / `apiKey`).
+   */
+  getDisplayInfo(
+    entity: SearchEntity,
+    campus?: CampusConfig
+  ): Observable<DisplayWaterfallResponse> {
     const entityType = this.searchEntityService.getEntityType(entity);
     this.debugLog.debug('ButtonInfo.getDisplayInfo.start', {
       entityType: entityType ?? null,
+      campus: campus?.index ?? null,
       entity: this.debugLog.safeSearchEntityMeta(entity),
     });
 
@@ -67,10 +108,11 @@ export class ButtonInfoService {
           changed: !!rawDoi && doi !== rawDoi,
         });
 
-        return this.httpService.getArticle(doi).pipe(
+        return this.httpService.getArticle(doi, campus).pipe(
           catchError(err => {
             this.debugLog.warn('ButtonInfo.getDisplayInfo.article.error', {
               doi,
+              campus: campus?.index ?? null,
               err: this.debugLog.safeError(err),
             });
 
@@ -130,6 +172,7 @@ export class ButtonInfoService {
           catchError(err => {
             this.debugLog.warn('ButtonInfo.getDisplayInfo.article.pipelineError', {
               doi,
+              campus: campus?.index ?? null,
               err: this.debugLog.safeError(err),
             });
             return of({
@@ -141,11 +184,27 @@ export class ButtonInfoService {
       }
       if (entityType === EntityType.Journal) {
         const issn = this.searchEntityService.getIssn(entity);
-        this.debugLog.debug('ButtonInfo.getDisplayInfo.journal', { issn });
-        return this.httpService.getJournal(issn).pipe(
+        this.debugLog.debug('ButtonInfo.getDisplayInfo.journal', {
+          issn,
+          campus: campus?.index ?? null,
+        });
+        return this.httpService.getJournal(issn, campus).pipe(
           map(journalResponse => {
             const waterfallResponse = this.displayWaterfall(journalResponse, entityType);
             return waterfallResponse.displayInfo;
+          }),
+          // Includes 404s (journal not in the TI API). Settle with no Third Iron content, as the
+          // article branch does, instead of erroring the caller's stream.
+          catchError(err => {
+            this.debugLog.warn('ButtonInfo.getDisplayInfo.journal.error', {
+              issn,
+              campus: campus?.index ?? null,
+              err: this.debugLog.safeError(err),
+            });
+            return of({
+              ...DEFAULT_DISPLAY_WATERFALL_RESPONSE,
+              entityType: EntityType.Journal,
+            });
           })
         );
       }
