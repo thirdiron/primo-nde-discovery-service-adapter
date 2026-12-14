@@ -1,5 +1,5 @@
 import { TestBed, fakeAsync, tick } from '@angular/core/testing';
-import { BehaviorSubject, Subject, of } from 'rxjs';
+import { BehaviorSubject, Observable, Subject, of } from 'rxjs';
 import { map } from 'rxjs/operators';
 import { Store } from '@ngrx/store';
 import { Component, Input } from '@angular/core';
@@ -17,6 +17,19 @@ import { EntityType } from 'src/app/shared/entity-type.enum';
 import { ButtonType } from 'src/app/shared/button-type.enum';
 import { DebugLogService } from 'src/app/services/debug-log.service';
 import { PrimoAvailabilityDomController } from 'src/app/shared/primo-availability-dom';
+import { CampusConfig, CampusDisplayInfo, CampusRow } from 'src/app/types/campusConfig.types';
+
+// Campus 1 of a single-campus view (the MOCK_MODULE_PARAMETERS library), which has no label prefix.
+const SINGLE_CAMPUS: CampusConfig = {
+  index: 1,
+  libraryId: MOCK_MODULE_PARAMETERS.libraryId,
+  apiKey: MOCK_MODULE_PARAMETERS.apiKey,
+  labelPrefix: '',
+};
+
+// Wraps a single-campus waterfall result in the shape ButtonInfoService.getCampusDisplayInfo emits.
+const singleCampusResults = (displayInfo$: Observable<any>) =>
+  displayInfo$.pipe(map(displayInfo => [{ campus: SINGLE_CAMPUS, displayInfo }]));
 
 // The component injects PrimoAvailabilityDomController (component-scoped provider). Its real DOM
 // behavior is unit-tested directly in primo-availability-dom.spec.ts, so here we swap in a spy
@@ -52,6 +65,7 @@ class StackedDropdownStubComponent {
 class MainButtonStubComponent {
   @Input() url = '';
   @Input() buttonType: any;
+  @Input() labelPrefix = '';
 }
 
 @Component({
@@ -61,6 +75,7 @@ class MainButtonStubComponent {
 })
 class ArticleLinkButtonStubComponent {
   @Input() url = '';
+  @Input() labelPrefix = '';
 }
 
 @Component({
@@ -71,6 +86,7 @@ class ArticleLinkButtonStubComponent {
 class BrowzineButtonStubComponent {
   @Input() entityType: any;
   @Input() url = '';
+  @Input() labelPrefix = '';
 }
 
 describe('ThirdIronButtonsComponent', () => {
@@ -100,7 +116,7 @@ describe('ThirdIronButtonsComponent', () => {
         {
           provide: ButtonInfoService,
           useValue: {
-            getDisplayInfo: () => new BehaviorSubject(null).asObservable(),
+            getCampusDisplayInfo: () => new BehaviorSubject([]).asObservable(),
             buildCombinedLinks: () => [],
             buildPrimoLinks: () => [],
           },
@@ -170,10 +186,13 @@ describe('ThirdIronButtonsComponent', () => {
       browzineUrl: '',
     };
 
+    // Renders the given campus rows directly. With no `rows`, renders one single-campus row from
+    // `displayInfo` and `links` (the row's stacked-dropdown links: TI + Primo links in stack views,
+    // Primo links only in NoStack).
     const setupRender = async (opts?: {
       viewOption?: ViewOptionType;
-      combinedLinks?: any[];
-      primoLinks?: any[];
+      links?: any[];
+      rows?: CampusRow[];
       hasThirdIronSourceItems?: boolean;
       displayInfo?: any;
       viewModel?: any;
@@ -183,20 +202,26 @@ describe('ThirdIronButtonsComponent', () => {
 
       // viewOption is read once at construction from MODULE_PARAMETERS; override for template tests.
       component.viewOption = opts?.viewOption ?? ViewOptionType.NoStack;
-      component.combinedLinks = opts?.combinedLinks ?? [];
-      component.primoLinks = opts?.primoLinks ?? [];
+      component.campusRows = opts?.rows ?? [
+        {
+          campus: SINGLE_CAMPUS,
+          displayInfo: opts?.displayInfo ?? baseDisplayInfo,
+          labelPrefix: '',
+          links: opts?.links ?? [],
+        },
+      ];
       component.hasThirdIronSourceItems = opts?.hasThirdIronSourceItems ?? true;
       // The template only renders our buttons in the 'enhanced' phase. These tests exercise the
       // rendered markup directly, so force the phase here (the real phase transitions are covered
       // separately in the anti-flash loading-state tests).
       component.buttonsPhase = 'enhanced';
 
-      // First pass runs the component's ngOnInit, which overwrites `displayInfo$` with the enhance pipeline.
-      // We then replace the streams with our test values (we're testing template branching, not ngOnInit).
+      // First pass runs the component's ngOnInit (no host record, so the enhance pipeline stays idle).
+      // We then replace the view model stream with our test value (we're testing template branching,
+      // not ngOnInit).
       fixture.detectChanges();
 
       component.viewModel$ = of(opts?.viewModel ?? {});
-      component.displayInfo$ = of(opts?.displayInfo ?? baseDisplayInfo);
 
       fixture.detectChanges();
       await fixture.whenStable();
@@ -212,7 +237,7 @@ describe('ThirdIronButtonsComponent', () => {
       const { el } = await setupRender({
         hasThirdIronSourceItems: false,
         // Use realistic StackLink shapes (even though the template should render nothing in this case).
-        combinedLinks: [
+        links: [
           {
             source: 'thirdIron',
             entityType: EntityType.Article,
@@ -221,8 +246,6 @@ describe('ThirdIronButtonsComponent', () => {
             ariaLabel: '',
             label: '',
           },
-        ],
-        primoLinks: [
           {
             entityType: 'primoAvailability',
             url: '',
@@ -255,9 +278,9 @@ describe('ThirdIronButtonsComponent', () => {
       });
 
       const setupSkipEnhancement = async () => {
-        const getDisplayInfoSpy = jasmine
-          .createSpy('getDisplayInfo')
-          .and.returnValue(of(baseDisplayInfo));
+        const getCampusDisplayInfoSpy = jasmine
+          .createSpy('getCampusDisplayInfo')
+          .and.returnValue(singleCampusResults(of(baseDisplayInfo)));
 
         await TestBed.resetTestingModule()
           .configureTestingModule({
@@ -272,7 +295,7 @@ describe('ThirdIronButtonsComponent', () => {
               {
                 provide: ButtonInfoService,
                 useValue: {
-                  getDisplayInfo: getDisplayInfoSpy,
+                  getCampusDisplayInfo: getCampusDisplayInfoSpy,
                   buildCombinedLinks: () => [],
                   buildPrimoLinks: () => [],
                 },
@@ -309,8 +332,8 @@ describe('ThirdIronButtonsComponent', () => {
         };
 
         fixture.detectChanges(); // runs ngOnInit
-        // Ensure the Rx pipeline runs by subscribing (in the real app the template async pipe does this).
-        const sub = component.displayInfo$?.subscribe();
+        // Subscribe as another consumer would; ngOnInit already drives the pipeline.
+        const sub = component.enhancement$?.subscribe();
         await fixture.whenStable();
         fixture.detectChanges();
 
@@ -318,15 +341,15 @@ describe('ThirdIronButtonsComponent', () => {
           fixture,
           component,
           el: fixture.nativeElement as HTMLElement,
-          getDisplayInfoSpy,
+          getCampusDisplayInfoSpy,
           sub,
         };
       };
 
-      it('does not call ButtonInfoService.getDisplayInfo', async () => {
-        const { getDisplayInfoSpy, sub } = await setupSkipEnhancement();
+      it('does not call ButtonInfoService.getCampusDisplayInfo', async () => {
+        const { getCampusDisplayInfoSpy, sub } = await setupSkipEnhancement();
 
-        expect(getDisplayInfoSpy).not.toHaveBeenCalled();
+        expect(getCampusDisplayInfoSpy).not.toHaveBeenCalled();
         sub?.unsubscribe();
       });
 
@@ -363,13 +386,10 @@ describe('ThirdIronButtonsComponent', () => {
         },
       ];
 
-      const renderStackPlusBrowzine = async (opts?: {
-        combinedLinks?: any[];
-        displayInfo?: any;
-      }) => {
+      const renderStackPlusBrowzine = async (opts?: { links?: any[]; displayInfo?: any }) => {
         const { el } = await setupRender({
           viewOption: ViewOptionType.StackPlusBrowzine,
-          combinedLinks: opts?.combinedLinks ?? baseStackPlusCombinedLinks,
+          links: opts?.links ?? baseStackPlusCombinedLinks,
           displayInfo: opts?.displayInfo ?? baseDisplayInfo,
         });
 
@@ -383,7 +403,7 @@ describe('ThirdIronButtonsComponent', () => {
       it('renders merged stack dropdown + Browzine button when both are present', async () => {
         const { container } = await renderStackPlusBrowzine({
           // Mirrors buildStackOptions()/buildCombinedLinks() output: TI + (optional) Primo links.
-          combinedLinks: [
+          links: [
             ...baseStackPlusCombinedLinks,
             {
               entityType: 'primoAvailability',
@@ -430,8 +450,7 @@ describe('ThirdIronButtonsComponent', () => {
       it('renders consolidated coverage next to the stack dropdown when present', async () => {
         const { el } = await setupRender({
           viewOption: ViewOptionType.StackPlusBrowzine,
-          combinedLinks: baseStackPlusCombinedLinks,
-          primoLinks: [],
+          links: baseStackPlusCombinedLinks,
           displayInfo: {
             ...baseDisplayInfo,
             showBrowzineButton: true,
@@ -445,11 +464,10 @@ describe('ThirdIronButtonsComponent', () => {
         expect(cov?.textContent ?? '').toContain('Coverage: 2010 - present');
       });
 
-      it('BrowZine-only (combinedLinks empty): still renders consolidated coverage in the fallback buttons container', async () => {
+      it('BrowZine-only (links empty): still renders consolidated coverage in the fallback buttons container', async () => {
         const { el } = await setupRender({
           viewOption: ViewOptionType.StackPlusBrowzine,
-          combinedLinks: [],
-          primoLinks: [],
+          links: [],
           displayInfo: {
             ...baseDisplayInfo,
             // No main/secondary; only BrowZine should render.
@@ -481,7 +499,7 @@ describe('ThirdIronButtonsComponent', () => {
           viewOption: ViewOptionType.SingleStack,
           // In SingleStack, any BrowZine entry should be represented as a link inside the single dropdown,
           // rather than rendering a separate <custom-browzine-button>.
-          combinedLinks: [
+          links: [
             // Mirrors the shape produced by ButtonInfoService.buildCombinedLinks() for TI main button.
             {
               source: 'thirdIron',
@@ -526,7 +544,7 @@ describe('ThirdIronButtonsComponent', () => {
       it('renders consolidated coverage next to the stack dropdown when present', async () => {
         const { el } = await setupRender({
           viewOption: ViewOptionType.SingleStack,
-          combinedLinks: [
+          links: [
             {
               source: 'thirdIron',
               entityType: EntityType.Article,
@@ -536,7 +554,6 @@ describe('ThirdIronButtonsComponent', () => {
               label: '',
             },
           ],
-          primoLinks: [],
           displayInfo: {
             ...baseDisplayInfo,
             showBrowzineButton: false,
@@ -555,8 +572,7 @@ describe('ThirdIronButtonsComponent', () => {
       it('renders main + secondary + Primo dropdown + Browzine, with Primo dropdown before Browzine (ordering regression test)', async () => {
         const { el } = await setupRender({
           viewOption: ViewOptionType.NoStack,
-          combinedLinks: [],
-          primoLinks: [
+          links: [
             // Mirrors buildPrimoLinks()/buildStackOptions() output: Primo online links are StackLink[].
             {
               entityType: 'HTML',
@@ -607,11 +623,10 @@ describe('ThirdIronButtonsComponent', () => {
         ]);
       });
 
-      it('does not render Primo dropdown when primoLinks is empty', async () => {
+      it('does not render Primo dropdown when the row has no links', async () => {
         const { el } = await setupRender({
           viewOption: ViewOptionType.NoStack,
-          combinedLinks: [],
-          primoLinks: [],
+          links: [],
           displayInfo: {
             ...baseDisplayInfo,
             showBrowzineButton: true,
@@ -630,8 +645,7 @@ describe('ThirdIronButtonsComponent', () => {
     it('renders consolidated coverage when present on the viewModel', async () => {
       const { el } = await setupRender({
         viewOption: ViewOptionType.NoStack,
-        combinedLinks: [],
-        primoLinks: [],
+        links: [],
         viewModel: { consolidatedCoverage: 'Coverage: 2010 - present' },
       });
 
@@ -774,9 +788,9 @@ describe('ThirdIronButtonsComponent', () => {
         ariaLabel: '',
       });
 
-      const getDisplayInfoSpy = jasmine
-        .createSpy('getDisplayInfo')
-        .and.returnValue(of(enhancedDisplayInfo));
+      const getCampusDisplayInfoSpy = jasmine
+        .createSpy('getCampusDisplayInfo')
+        .and.returnValue(singleCampusResults(of(enhancedDisplayInfo)));
       const buildCombinedLinksSpy = jasmine
         .createSpy('buildCombinedLinks')
         .and.returnValue([{ source: 'thirdIron', url: 'https://example.com/pdf' }]);
@@ -798,7 +812,7 @@ describe('ThirdIronButtonsComponent', () => {
             {
               provide: ButtonInfoService,
               useValue: {
-                getDisplayInfo: getDisplayInfoSpy,
+                getCampusDisplayInfo: getCampusDisplayInfoSpy,
                 buildCombinedLinks: buildCombinedLinksSpy,
                 buildPrimoLinks: () => [],
               },
@@ -832,13 +846,19 @@ describe('ThirdIronButtonsComponent', () => {
         viewModel$: viewModel$.asObservable(),
       };
 
-      return { fixture, component, getDisplayInfoSpy, buildCombinedLinksSpy, availabilityDom };
+      return {
+        fixture,
+        component,
+        getCampusDisplayInfoSpy,
+        buildCombinedLinksSpy,
+        availabilityDom,
+      };
     };
 
     // The scenario here is when stepping through fulldisplay records and moving from a record enhanced by Third Iron to a record that is not enhanced by Third Iron.
     // When moving to a non-enhanced record, we should redraw the original Primo UI (restores Primo availability) and reset the enhancement state.
     it('resets enhancement state and restores Primo availability when transitioning from enhanced -> non-enhanced record', async () => {
-      const { fixture, component, getDisplayInfoSpy, availabilityDom } =
+      const { fixture, component, getCampusDisplayInfoSpy, availabilityDom } =
         await setupNavigationFixture();
       const removeSpy = availabilityDom.hideAvailability;
       const restoreSpy = availabilityDom.restoreAvailability;
@@ -848,7 +868,7 @@ describe('ThirdIronButtonsComponent', () => {
       const restoreWrapperSpy = availabilityDom.restoreWrapper;
 
       fixture.detectChanges();
-      const sub = component.displayInfo$?.subscribe();
+      const sub = component.enhancement$?.subscribe();
       await fixture.whenStable();
       fixture.detectChanges();
 
@@ -861,19 +881,23 @@ describe('ThirdIronButtonsComponent', () => {
       await fixture.whenStable();
       fixture.detectChanges();
 
-      expect(getDisplayInfoSpy).toHaveBeenCalled();
+      expect(getCampusDisplayInfoSpy).toHaveBeenCalled();
       expect(restoreSpy).toHaveBeenCalled();
       expect(hideWrapperSpy).toHaveBeenCalled();
       expect(component.hasThirdIronSourceItems).toBeFalse();
-      expect(component.combinedLinks).toEqual([]);
-      expect(component.primoLinks).toEqual([]);
+      expect(component.campusRows).toEqual([]);
 
       sub?.unsubscribe();
     });
 
     it('enhances and removes Primo availability when navigating from a non-enhanced -> enhanced record', async () => {
-      const { fixture, component, getDisplayInfoSpy, buildCombinedLinksSpy, availabilityDom } =
-        await setupNavigationFixture();
+      const {
+        fixture,
+        component,
+        getCampusDisplayInfoSpy,
+        buildCombinedLinksSpy,
+        availabilityDom,
+      } = await setupNavigationFixture();
       const removeSpy = availabilityDom.hideAvailability;
       const restoreSpy = availabilityDom.restoreAvailability;
       // Track host-wrapper toggling: non-enhanced render should hide the wrapper,
@@ -884,7 +908,7 @@ describe('ThirdIronButtonsComponent', () => {
       component.hostComponent.searchResult = nonEnhancedArticleRecord;
 
       fixture.detectChanges();
-      const sub = component.displayInfo$?.subscribe();
+      const sub = component.enhancement$?.subscribe();
       await fixture.whenStable();
       fixture.detectChanges();
 
@@ -897,7 +921,7 @@ describe('ThirdIronButtonsComponent', () => {
       await fixture.whenStable();
       fixture.detectChanges();
 
-      expect(getDisplayInfoSpy).toHaveBeenCalled();
+      expect(getCampusDisplayInfoSpy).toHaveBeenCalled();
       expect(buildCombinedLinksSpy).toHaveBeenCalled();
       // Primo's host component is passed through so the availability link can hand clicks to it.
       expect(buildCombinedLinksSpy.calls.mostRecent().args[3]).toBe(component.hostComponent);
@@ -964,7 +988,7 @@ describe('ThirdIronButtonsComponent', () => {
             {
               provide: ButtonInfoService,
               useValue: {
-                getDisplayInfo: () => displayInfoSubject.asObservable(),
+                getCampusDisplayInfo: () => singleCampusResults(displayInfoSubject.asObservable()),
                 buildCombinedLinks: () => [],
                 buildPrimoLinks: () => [],
               },
@@ -1101,16 +1125,18 @@ describe('ThirdIronButtonsComponent', () => {
     const buttonInfoMock = {
       // Ensure TI is considered "present" so the component builds Primo links (for the NoStack replacement UI)
       // and we can validate the translation stream behavior.
-      getDisplayInfo: () =>
-        of({
-          entityType: EntityType.Article,
-          mainButtonType: ButtonType.ArticleLink,
-          mainUrl: 'https://example.com/article',
-          showSecondaryButton: false,
-          secondaryUrl: '',
-          showBrowzineButton: false,
-          browzineUrl: '',
-        }),
+      getCampusDisplayInfo: () =>
+        singleCampusResults(
+          of({
+            entityType: EntityType.Article,
+            mainButtonType: ButtonType.ArticleLink,
+            mainUrl: 'https://example.com/article',
+            showSecondaryButton: false,
+            secondaryUrl: '',
+            showBrowzineButton: false,
+            browzineUrl: '',
+          })
+        ),
       buildCombinedLinks: () => [],
       buildPrimoLinks: buildPrimoLinksSpy,
     };
@@ -1145,8 +1171,8 @@ describe('ThirdIronButtonsComponent', () => {
     };
 
     fixture.detectChanges(); // runs ngOnInit
-    // Ensure the Rx pipeline runs by subscribing (in the real app the template async pipe does this).
-    const sub = component.displayInfo$?.subscribe();
+    // Subscribe as another consumer would; ngOnInit already drives the pipeline.
+    const sub = component.enhancement$?.subscribe();
     await fixture.whenStable();
 
     expect(buildPrimoLinksSpy).toHaveBeenCalled();
@@ -1181,16 +1207,18 @@ describe('ThirdIronButtonsComponent', () => {
   it('passes through literal (not translation key, but actual text) direct-link aria labels unchanged', async () => {
     const buildPrimoLinksSpy = jasmine.createSpy('buildPrimoLinks').and.returnValue([]);
     const buttonInfoMock = {
-      getDisplayInfo: () =>
-        of({
-          entityType: EntityType.Article,
-          mainButtonType: ButtonType.ArticleLink,
-          mainUrl: 'https://example.com/article',
-          showSecondaryButton: false,
-          secondaryUrl: '',
-          showBrowzineButton: false,
-          browzineUrl: '',
-        }),
+      getCampusDisplayInfo: () =>
+        singleCampusResults(
+          of({
+            entityType: EntityType.Article,
+            mainButtonType: ButtonType.ArticleLink,
+            mainUrl: 'https://example.com/article',
+            showSecondaryButton: false,
+            secondaryUrl: '',
+            showBrowzineButton: false,
+            browzineUrl: '',
+          })
+        ),
       buildCombinedLinks: () => [],
       buildPrimoLinks: buildPrimoLinksSpy,
     };
@@ -1232,7 +1260,7 @@ describe('ThirdIronButtonsComponent', () => {
     };
 
     fixture.detectChanges();
-    const sub = component.displayInfo$?.subscribe();
+    const sub = component.enhancement$?.subscribe();
     await fixture.whenStable();
 
     expect(buildPrimoLinksSpy).toHaveBeenCalled();
@@ -1250,16 +1278,18 @@ describe('ThirdIronButtonsComponent', () => {
     ): Promise<string> => {
       const buildPrimoLinksSpy = jasmine.createSpy('buildPrimoLinks').and.returnValue([]);
       const buttonInfoMock = {
-        getDisplayInfo: () =>
-          of({
-            entityType: EntityType.Article,
-            mainButtonType: ButtonType.ArticleLink,
-            mainUrl: 'https://example.com/article',
-            showSecondaryButton: false,
-            secondaryUrl: '',
-            showBrowzineButton: false,
-            browzineUrl: '',
-          }),
+        getCampusDisplayInfo: () =>
+          singleCampusResults(
+            of({
+              entityType: EntityType.Article,
+              mainButtonType: ButtonType.ArticleLink,
+              mainUrl: 'https://example.com/article',
+              showSecondaryButton: false,
+              secondaryUrl: '',
+              showBrowzineButton: false,
+              browzineUrl: '',
+            })
+          ),
         buildCombinedLinks: () => [],
         buildPrimoLinks: buildPrimoLinksSpy,
       };
@@ -1302,7 +1332,7 @@ describe('ThirdIronButtonsComponent', () => {
       };
 
       fixture.detectChanges();
-      const sub = component.displayInfo$?.subscribe();
+      const sub = component.enhancement$?.subscribe();
       await fixture.whenStable();
       sub?.unsubscribe();
 
@@ -1357,6 +1387,341 @@ describe('ThirdIronButtonsComponent', () => {
       const label = await getAvailableOnlineLabel('not_restricted', {});
 
       expect(label).toBe('Available Online');
+    });
+  });
+
+  // Multi-campus views run the waterfall once per campus and render one row per campus. These tests
+  // drive the real pipeline with a real three-campus ConfigService and a controllable
+  // getCampusDisplayInfo stream, with child components stubbed so their inputs can be inspected.
+  describe('multi-campus rows', () => {
+    const MULTI_CAMPUS_PARAMETERS = {
+      ...MOCK_MODULE_PARAMETERS,
+      campusLabelPrefix: 'NTK:',
+      campus2LibraryId: '333',
+      campus2ApiKey: 'campus-2-key',
+      campus2LabelPrefix: 'VSCHT:',
+      campus3LibraryId: '444',
+      campus3ApiKey: 'campus-3-key',
+      campus3LabelPrefix: 'UOCHB:',
+    };
+
+    const tiDisplayInfo = {
+      entityType: EntityType.Article,
+      mainButtonType: ButtonType.DirectToPDF,
+      mainUrl: 'https://example.com/pdf',
+      showSecondaryButton: false,
+      secondaryUrl: '',
+      showBrowzineButton: true,
+      browzineUrl: 'https://example.com/browzine',
+    };
+
+    const noTiDisplayInfo = {
+      entityType: EntityType.Article,
+      mainButtonType: ButtonType.None,
+      mainUrl: '',
+      showSecondaryButton: false,
+      secondaryUrl: '',
+      showBrowzineButton: false,
+      browzineUrl: '',
+    };
+
+    let campusResults$: Subject<CampusDisplayInfo[]>;
+    let campuses: CampusConfig[];
+    let primoHasLinks: boolean;
+    let buildCombinedLinksSpy: jasmine.Spy;
+    let buildPrimoLinksSpy: jasmine.Spy;
+    let availabilityDom: AvailabilityDomFake;
+    let fixture: ReturnType<typeof TestBed.createComponent<ThirdIronButtonsComponent>>;
+    let component: ThirdIronButtonsComponent;
+
+    // Stands in for ButtonInfoService's builders: the prefix is visible in what they return.
+    const primoLink = (labelPrefix: string) => ({
+      source: 'quicklink',
+      entityType: 'PDF' as const,
+      url: 'https://primo.example/pdf',
+      label: `${labelPrefix} Get PDF`.trim(),
+    });
+
+    beforeEach(async () => {
+      campusResults$ = new Subject<CampusDisplayInfo[]>();
+      primoHasLinks = true;
+      availabilityDom = createAvailabilityDomFake();
+      buildCombinedLinksSpy = jasmine
+        .createSpy('buildCombinedLinks')
+        .and.callFake(
+          (displayInfo: any, _vm: any, _labels: any, _host: any, labelPrefix: string) => [
+            {
+              source: 'thirdIron',
+              entityType: displayInfo.entityType,
+              mainButtonType: displayInfo.mainButtonType,
+              url: displayInfo.mainUrl,
+              labelPrefix,
+            },
+            ...(primoHasLinks ? [primoLink(labelPrefix)] : []),
+          ]
+        );
+      buildPrimoLinksSpy = jasmine
+        .createSpy('buildPrimoLinks')
+        .and.callFake(
+          (_vm: any, _labels: any, _entityType: any, _host: any, labelPrefix: string) =>
+            primoHasLinks ? [primoLink(labelPrefix)] : []
+        );
+
+      await TestBed.resetTestingModule()
+        .configureTestingModule({
+          imports: [ThirdIronButtonsComponent],
+          providers: [
+            ConfigService,
+            { provide: Store, useValue: mockStore },
+            { provide: 'MODULE_PARAMETERS', useValue: MULTI_CAMPUS_PARAMETERS },
+            { provide: TranslateService, useValue: { stream: (key: string) => of(key) } },
+            { provide: SearchEntityService, useValue: { shouldEnhanceButtons: () => true } },
+            {
+              provide: ButtonInfoService,
+              useValue: {
+                getCampusDisplayInfo: () => campusResults$.asObservable(),
+                buildCombinedLinks: buildCombinedLinksSpy,
+                buildPrimoLinks: buildPrimoLinksSpy,
+              },
+            },
+            {
+              provide: DebugLogService,
+              useValue: { debug: () => {}, warn: () => {}, safeSearchEntityMeta: () => ({}) },
+            },
+          ],
+        })
+        .overrideComponent(ThirdIronButtonsComponent, {
+          set: {
+            imports: [
+              AsyncPipe,
+              StackedDropdownStubComponent,
+              MainButtonStubComponent,
+              ArticleLinkButtonStubComponent,
+              BrowzineButtonStubComponent,
+            ],
+          },
+        })
+        .overrideProvider(PrimoAvailabilityDomController, { useValue: availabilityDom })
+        .compileComponents();
+
+      campuses = TestBed.inject(ConfigService).getCampuses();
+      fixture = TestBed.createComponent(ThirdIronButtonsComponent);
+      component = fixture.componentInstance;
+      component.hostComponent = {
+        searchResult: {
+          pnx: {
+            control: { recordid: ['rec-multi-campus'] },
+            display: { type: ['article'] },
+            addata: { doi: ['10.1000/multi'] },
+          },
+        },
+        viewModel$: of({
+          onlineLinks: [],
+          consolidatedCoverage: 'Coverage: 2010 - present',
+          ariaLabel: '',
+        }),
+      };
+    });
+
+    afterEach(() => fixture.destroy());
+
+    // Starts the pipeline with the given view option (read once from config, so override it first).
+    const start = (viewOption: ViewOptionType) => {
+      component.viewOption = viewOption;
+      fixture.detectChanges(); // runs ngOnInit
+    };
+
+    const settle = (...displayInfos: (any | undefined)[]) => {
+      // Positional: one entry per campus, `undefined` for a campus that has not settled.
+      campusResults$.next(
+        displayInfos.flatMap((displayInfo, i) =>
+          displayInfo ? [{ campus: campuses[i], displayInfo }] : []
+        )
+      );
+      fixture.detectChanges();
+    };
+
+    const el = () => fixture.nativeElement as HTMLElement;
+    const stubInputs = <T>(stub: new (...args: any[]) => T): T[] =>
+      fixture.debugElement.queryAll(By.directive(stub)).map(de => de.componentInstance as T);
+    const rowPrefixes = () => component.campusRows.map(row => row.labelPrefix);
+
+    it('reads three campuses from the config', () => {
+      expect(campuses.map(campus => campus.labelPrefix)).toEqual(['NTK:', 'VSCHT:', 'UOCHB:']);
+    });
+
+    it('waits for every campus to settle before rendering', fakeAsync(() => {
+      start(ViewOptionType.NoStack);
+
+      settle(tiDisplayInfo);
+      expect(component.buttonsPhase).toBe('loading');
+      settle(tiDisplayInfo, undefined, tiDisplayInfo);
+      expect(component.buttonsPhase).toBe('loading');
+
+      settle(tiDisplayInfo, tiDisplayInfo, tiDisplayInfo);
+      expect(component.buttonsPhase).toBe('enhanced');
+      expect(rowPrefixes()).toEqual(['NTK:', 'VSCHT:', 'UOCHB:']);
+    }));
+
+    it('NoStack: renders one row per campus, each button and Primo link set prefixed', fakeAsync(() => {
+      start(ViewOptionType.NoStack);
+      settle(tiDisplayInfo, tiDisplayInfo, tiDisplayInfo);
+
+      expect(el().querySelectorAll('.ti-no-stack-container').length).toBe(3);
+      expect(stubInputs(MainButtonStubComponent).map(b => b.labelPrefix)).toEqual([
+        'NTK:',
+        'VSCHT:',
+        'UOCHB:',
+      ]);
+      expect(stubInputs(BrowzineButtonStubComponent).map(b => b.labelPrefix)).toEqual([
+        'NTK:',
+        'VSCHT:',
+        'UOCHB:',
+      ]);
+      expect(stubInputs(StackedDropdownStubComponent).map(d => d.links[0].label)).toEqual([
+        'NTK: Get PDF',
+        'VSCHT: Get PDF',
+        'UOCHB: Get PDF',
+      ]);
+      expect(buildPrimoLinksSpy.calls.allArgs().map(args => args[4])).toEqual([
+        'NTK:',
+        'VSCHT:',
+        'UOCHB:',
+      ]);
+      expect(buildCombinedLinksSpy).not.toHaveBeenCalled();
+    }));
+
+    it('StackPlusBrowzine: renders one stack and one prefixed BrowZine button per campus', fakeAsync(() => {
+      start(ViewOptionType.StackPlusBrowzine);
+      settle(tiDisplayInfo, tiDisplayInfo, tiDisplayInfo);
+
+      expect(el().querySelectorAll('.ti-stack-options-container').length).toBe(3);
+      expect(stubInputs(StackedDropdownStubComponent).map(d => d.links[0].labelPrefix)).toEqual([
+        'NTK:',
+        'VSCHT:',
+        'UOCHB:',
+      ]);
+      expect(stubInputs(BrowzineButtonStubComponent).map(b => b.labelPrefix)).toEqual([
+        'NTK:',
+        'VSCHT:',
+        'UOCHB:',
+      ]);
+      expect(buildCombinedLinksSpy.calls.allArgs().map(args => args[4])).toEqual([
+        'NTK:',
+        'VSCHT:',
+        'UOCHB:',
+      ]);
+    }));
+
+    it('SingleStack: renders one stack per campus and no separate BrowZine buttons', fakeAsync(() => {
+      start(ViewOptionType.SingleStack);
+      settle(tiDisplayInfo, tiDisplayInfo, tiDisplayInfo);
+
+      expect(el().querySelectorAll('.ti-stack-options-container').length).toBe(3);
+      expect(stubInputs(StackedDropdownStubComponent).length).toBe(3);
+      expect(stubInputs(BrowzineButtonStubComponent).length).toBe(0);
+    }));
+
+    it('gives a campus with no Third Iron content a prefixed Primo-only row', fakeAsync(() => {
+      start(ViewOptionType.SingleStack);
+      settle(tiDisplayInfo, noTiDisplayInfo, tiDisplayInfo);
+
+      expect(rowPrefixes()).toEqual(['NTK:', 'VSCHT:', 'UOCHB:']);
+      const primoOnlyRow = component.campusRows[1];
+      expect(primoOnlyRow.links).toEqual([primoLink('VSCHT:')]);
+      expect(primoOnlyRow.displayInfo.mainButtonType).toBe(ButtonType.None);
+      // Primo-only rows use Primo's links only, for the record's entity type.
+      expect(buildPrimoLinksSpy).toHaveBeenCalledOnceWith(
+        jasmine.anything(),
+        jasmine.anything(),
+        EntityType.Article,
+        component.hostComponent,
+        'VSCHT:'
+      );
+    }));
+
+    it('gives the record entity type to a Primo-only row whose campus lookup failed', fakeAsync(() => {
+      start(ViewOptionType.NoStack);
+      settle({ ...noTiDisplayInfo, entityType: EntityType.Unknown }, tiDisplayInfo, tiDisplayInfo);
+
+      expect(buildPrimoLinksSpy.calls.first().args[2]).toBe(EntityType.Article);
+      expect(component.campusRows[0].displayInfo.entityType).toBe(EntityType.Article);
+    }));
+
+    it('gives no row to a campus with neither Third Iron content nor Primo links', fakeAsync(() => {
+      primoHasLinks = false;
+      start(ViewOptionType.NoStack);
+      settle(tiDisplayInfo, noTiDisplayInfo, tiDisplayInfo);
+
+      expect(rowPrefixes()).toEqual(['NTK:', 'UOCHB:']);
+      expect(el().querySelectorAll('.ti-no-stack-container').length).toBe(2);
+    }));
+
+    it('shows native Primo buttons when no campus has Third Iron content', fakeAsync(() => {
+      start(ViewOptionType.SingleStack);
+      settle(noTiDisplayInfo, noTiDisplayInfo, noTiDisplayInfo);
+
+      expect(component.buttonsPhase).toBe('passthrough');
+      expect(component.campusRows).toEqual([]);
+      expect(availabilityDom.restoreAvailability).toHaveBeenCalled();
+      expect(el().querySelector('.ti-stack-options-container')).toBeNull();
+    }));
+
+    it('renders consolidated coverage once, in the last row', fakeAsync(() => {
+      start(ViewOptionType.StackPlusBrowzine);
+      settle(tiDisplayInfo, tiDisplayInfo, tiDisplayInfo);
+
+      const coverage = el().querySelectorAll('.ti-consolidated-coverage');
+      expect(coverage.length).toBe(1);
+      const rows = el().querySelectorAll('.ti-stack-options-container');
+      expect(rows[2].contains(coverage[0])).toBeTrue();
+    }));
+
+    describe('max-wait', () => {
+      it('renders the campuses that settled and drops the slow one', fakeAsync(() => {
+        start(ViewOptionType.NoStack);
+        settle(tiDisplayInfo, undefined, tiDisplayInfo);
+
+        tick(component['MAX_WAIT_MS']);
+        fixture.detectChanges();
+
+        expect(component.buttonsPhase).toBe('enhanced');
+        expect(rowPrefixes()).toEqual(['NTK:', 'UOCHB:']);
+        expect(el().querySelectorAll('.ti-no-stack-container').length).toBe(2);
+      }));
+
+      it('adds no row for a campus that settles after max-wait', fakeAsync(() => {
+        start(ViewOptionType.NoStack);
+        settle(tiDisplayInfo, undefined, tiDisplayInfo);
+        tick(component['MAX_WAIT_MS']);
+
+        settle(tiDisplayInfo, tiDisplayInfo, tiDisplayInfo);
+
+        expect(rowPrefixes()).toEqual(['NTK:', 'UOCHB:']);
+        expect(el().querySelectorAll('.ti-no-stack-container').length).toBe(2);
+      }));
+
+      it('keeps native Primo buttons when the settled campuses have no Third Iron content, even if a late one does', fakeAsync(() => {
+        start(ViewOptionType.NoStack);
+        settle(noTiDisplayInfo);
+        tick(component['MAX_WAIT_MS']);
+
+        expect(component.buttonsPhase).toBe('passthrough');
+
+        settle(noTiDisplayInfo, tiDisplayInfo, tiDisplayInfo);
+
+        expect(component.buttonsPhase).toBe('passthrough');
+        expect(component.campusRows).toEqual([]);
+      }));
+
+      it('falls back to native Primo buttons when no campus has settled', fakeAsync(() => {
+        start(ViewOptionType.NoStack);
+
+        tick(component['MAX_WAIT_MS']);
+
+        expect(component.buttonsPhase).toBe('passthrough');
+        expect(availabilityDom.restoreAvailability).toHaveBeenCalled();
+      }));
     });
   });
 });
