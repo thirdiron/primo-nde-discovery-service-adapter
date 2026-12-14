@@ -31,7 +31,16 @@ export const JOURNAL: JournalData = {
   sjrValue: 1.1,
 };
 
+// A Primo journal record (ISSN, no DOI) with online availability on the E2E view.
+export const JOURNAL_RECORD_URL =
+  'https://sandbox01-na.primo.exlibrisgroup.com/nde/fulldisplay?query=Journal%20of%20the%20Royal%20Society%20of%20Medicine&tab=Everything&search_scope=MyInst_and_CI&lang=en&vid=01COLSCHL_INST:LIBKEY_NDE_E2E_TEST&docid=alma992016940000521&adaptor=Local%20Search%20Engine&context=L&isFrbr=false&isHighlightedRecord=false&state=';
+
 /** Builds an article response, optionally changing fields, e.g. `{ retractionNoticeUrl: '…' }`. */
 export function articleResponse(overrides: Partial<ArticleData> = {}) {
   return { data: { ...ARTICLE, ...overrides }, included: [JOURNAL] };
+}
+
+/** Builds a journal search response (GET /search?issns=), optionally changing fields. */
+export function journalResponse(overrides: Partial<JournalData> = {}) {
+  return { data: [{ ...JOURNAL, ...overrides }] };
 }

@@ -6,6 +6,10 @@ export const LABELS = {
   pdf: /Download PDF/i,
   articleLink: /(Read|View) Article/i,
   retraction: /Retract/i,
+  // Primo's own availability button, re-rendered in the add-on's stack. The label comes from
+  // Primo's translations: "Other online options" when the stack has other links, else "Available Online".
+  otherOptions: /Other online options/i,
+  availableOnline: /Available Online/i,
 };
 
 /** Locators for the add-on's output on the first record on the page. */
@@ -24,5 +28,20 @@ export function addonLocators(page: Page) {
     noStackContainer: slot.locator('.ti-no-stack-container'),
     /** Rendered for the single-stack and stack-plus-browzine view options. */
     stackContainer: slot.locator('.ti-stack-options-container'),
+    /** Main (first) button of the stacked dropdown. */
+    stackMainButton: slot.locator('.ti-stack-options-container .ti-dropdown-button'),
+    /** Arrow that opens the stacked dropdown menu. */
+    stackMenuToggle: slot.getByRole('button', { name: 'Open additional links menu' }),
+    /**
+     * Options in the open stacked dropdown menu. The menu is rendered in the add-on's CDK overlay
+     * container on document.body (tagged .ti-scope), not inside the slot.
+     */
+    stackMenuOptions: page.locator('.cdk-overlay-container.ti-scope').getByRole('menuitem'),
+
+    /** Label of the BrowZine button shown beside the stack (stack-plus-browzine view option). */
+    browzineButtonWithStack: slot.locator(
+      '.ti-browzine-button-with-stack [data-testid="ti-button-text"]'
+    ),
+    primoOnlineAvailability: page.locator('nde-online-availability').first(),
   };
 }
