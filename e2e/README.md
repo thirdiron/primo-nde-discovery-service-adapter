@@ -55,9 +55,9 @@ e2e/
     article.ts              Third Iron article/journal data and articleResponse(overrides)
   helpers/
     test.ts                 `test` with the `addon` fixture; import test/expect from here
-    addon-locators.ts       Locators for the add-on's output and LABELS patterns
+    addon-locators.ts       Locators for the add-on's output (buttons, stacks, rows) and LABELS patterns
     route-addon-config.ts   Swaps the config in Primo's response
-    third-iron-api.ts       Third Iron and Unpaywall API mocks
+    third-iron-api.ts       Third Iron and Unpaywall API mocks, per library when needed
   tests/
     full-regression/        Mirrors the Qase PRIMONDE suite tree (Full Regression > Option 1 > ...),
       option-1/             one lowercase kebab-case folder per suite
@@ -78,10 +78,24 @@ e2e/
 
 Import `test` and `expect` from `helpers/test`. The `addon` fixture gives each test:
 
-- `addon.mockApis({ article? })` mocks the APIs. Call it before `gotoRecord()`.
+- `addon.mockApis({ article?, articlesByLibrary? })` mocks the APIs. Call it before `gotoRecord()`. `article` is served for every library and DOI. `articlesByLibrary` overrides it for particular library IDs, for multi-campus views, where each campus looks the record up against its own library. Each entry can set `json`, `status` and `delayMs`.
 - `addon.useConfig(config, { addonUrl? })` swaps the config. Call it before `gotoRecord()`.
 - `addon.gotoRecord()` opens `E2E_RECORD_URL`.
-- Locators: `addon.slot`, `addon.buttonLabels`, `addon.noStackContainer`, `addon.stackContainer`.
+- Locators, all within the first record's slot unless noted:
+  - `addon.slot`, `addon.noStackContainer`, `addon.stackContainer`
+  - `addon.buttonLabels`: labels of the individual (non-stacked) buttons
+  - `addon.stackMainButtons`: the visible main button of each stack
+  - `addon.menuToggles`: the toggle that opens a stack's menu
+  - `addon.menuItems`: items in the open stack menu. The menu renders in an overlay at the end of `<body>`, outside the slot.
+  - `addon.browzineButtons`: standalone BrowZine buttons (no-stack, and beside the stack in Stack + BrowZine), not BrowZine links inside a stack
+  - `addon.rows`: the rows of buttons, one per campus in a multi-campus view
+  - `addon.row(i)`: `buttonLabels`, `stackMainButtons`, `menuToggles` and `browzineButtons` scoped to one row
+
+For example, a campus whose article lookup is slower than the add-on's 8 s max-wait:
+
+```ts
+await addon.mockApis({ articlesByLibrary: { '333': { delayMs: 10_000 } } });
+```
 
 ```ts
 import { SCENARIOS } from '../test-data/addon-configs';
