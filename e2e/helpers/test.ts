@@ -8,23 +8,33 @@ export type AddonHarness = {
   /** Serve this config to the add-on instead of the Alma one. Call before gotoRecord(). */
   useConfig(config: AddonConfig, opts?: RouteOptions): Promise<void>;
   /** Mock the Third Iron and Unpaywall APIs. Call before gotoRecord(). */
-  mockApis(opts?: { article?: object }): Promise<void>;
-  /** Open the record page set in E2E_RECORD_URL. */
+  mockApis(opts?: { article?: object; journal?: object }): Promise<void>;
+  /** Open the article record page set in E2E_RECORD_URL. */
   gotoRecord(): Promise<void>;
+  /** Open the journal record page set in E2E_JOURNAL_RECORD_URL. */
+  gotoJournalRecord(): Promise<void>;
   slot: Locator;
   buttonLabels: Locator;
   noStackContainer: Locator;
   stackContainer: Locator;
+  stackMainButton: Locator;
+  stackMenuToggle: Locator;
+  stackMenuOptions: Locator;
+  browzineButtonWithStack: Locator;
+  primoOnlineAvailability: Locator;
+  stackQuickLinks: Locator;
 };
 
-function recordUrl(): string {
-  const url = process.env['E2E_RECORD_URL'];
+type RecordUrlVar = 'E2E_RECORD_URL' | 'E2E_JOURNAL_RECORD_URL';
+
+function recordUrl(name: RecordUrlVar): string {
+  const url = process.env[name];
   if (!url) {
-    throw new Error('Set E2E_RECORD_URL in e2e/.env (see e2e/.env.example).');
+    throw new Error(`Set ${name} in e2e/.env (see e2e/.env.example).`);
   }
   if (url.includes('\\')) {
     throw new Error(
-      'E2E_RECORD_URL contains backslashes, likely added by the shell on paste. Set it in e2e/.env.'
+      `${name} contains backslashes, likely added by the shell on paste. Set it in e2e/.env.`
     );
   }
   return url;
@@ -42,9 +52,12 @@ export const test = base.extend<{ addon: AddonHarness }>({
       useConfig: async (config, opts) => {
         routes.push(await routeAddonConfig(page, config, opts));
       },
-      mockApis: async opts => mockThirdIronApis(page, opts?.article),
+      mockApis: async opts => mockThirdIronApis(page, opts?.article, opts?.journal),
       gotoRecord: async () => {
-        await page.goto(recordUrl());
+        await page.goto(recordUrl('E2E_RECORD_URL'));
+      },
+      gotoJournalRecord: async () => {
+        await page.goto(recordUrl('E2E_JOURNAL_RECORD_URL'));
       },
       ...addonLocators(page),
     });
