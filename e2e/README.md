@@ -13,7 +13,7 @@ The e2e tests need Node 20.12 or newer, because the config reads `e2e/.env` with
    npm install
    npm run e2e:install-browsers
    ```
-2. Copy `e2e/.env.example` to `e2e/.env` and set `E2E_RECORD_URL`. Use a full-record page for an article with a DOI, on a Primo view whose add-on configuration includes LibKey. To report results to Qase, run `npm run e2e:qase`.
+2. Copy `e2e/.env.example` to `e2e/.env` and set `E2E_RECORD_URL` and `E2E_JOURNAL_RECORD_URL`. Use full-record pages for an article with a DOI and for a journal with online availability, on a Primo view whose add-on configuration includes LibKey. To report results to Qase, run `npm run e2e:qase`.
 
    Paste the URL into the file, not on the command line. When a URL is pasted into a zsh command line, zsh adds a backslash before each `?`, `&` and `=`, which breaks it. The tests stop with a clear error if they see backslashes.
 
@@ -80,7 +80,7 @@ Import `test` and `expect` from `helpers/test`. The `addon` fixture gives each t
 
 - `addon.mockApis({ article? })` mocks the APIs. Call it before `gotoRecord()`.
 - `addon.useConfig(config, { addonUrl? })` swaps the config. Call it before `gotoRecord()`.
-- `addon.gotoRecord()` opens `E2E_RECORD_URL`.
+- `addon.gotoRecord()` opens `E2E_RECORD_URL`; `addon.gotoJournalRecord()` opens `E2E_JOURNAL_RECORD_URL`.
 - Locators: `addon.slot`, `addon.buttonLabels`, `addon.noStackContainer`, `addon.stackContainer`.
 
 ```ts
@@ -122,4 +122,4 @@ If the parameters stop arriving as JSON, response swapping can't work. The fallb
 - Expression of concern, problematic journal, Unpaywall, document delivery and link resolver scenarios
 - Journal records (`search?issns=` responses) and journal covers
 - Search results pages with several records (the locators use the first record)
-- Running in CI. The suite needs network access to a Primo sandbox view and an `E2E_RECORD_URL` secret.
+- Running in CI. The suite needs network access to a Primo sandbox view and `E2E_RECORD_URL` and `E2E_JOURNAL_RECORD_URL` secrets.
