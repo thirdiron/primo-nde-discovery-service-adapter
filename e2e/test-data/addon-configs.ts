@@ -62,6 +62,12 @@ export const SCENARIOS = {
   noStackPdfLinkDisabled: { ...BASE_CONFIG, articlePDFDownloadLinkEnabled: 'false' },
   noStackRetractionDisabled: { ...BASE_CONFIG, articleRetractionWatchEnabled: 'false' },
   stackPlusBrowzineBase: { ...BASE_CONFIG, viewOption: 'stack-plus-browzine' },
+  // With the link optimizer on, Primo's Quick Links are left out of the stack.
+  stackPlusBrowzineLinkOptimizer: {
+    ...BASE_CONFIG,
+    viewOption: 'stack-plus-browzine',
+    enableLinkOptimizer: 'true',
+  },
 
   // multi-campus scenarios
   twoCampusNoStack: TWO_CAMPUSES,

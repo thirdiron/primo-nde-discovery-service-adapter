@@ -22,6 +22,8 @@ export type MockApisOptions = {
    * record up against its own library. A library that isn't listed gets `article`.
    */
   articlesByLibrary?: Record<string, ArticleMock>;
+  /** Journal search response (GET /search?issns=). Defaults to no journals, `{ data: [] }`. */
+  journal?: object;
 };
 
 const isThirdIron = (url: URL, path: string) =>
@@ -37,6 +39,7 @@ export const libraryIdOf = (url: string | URL) =>
  */
 export async function mockThirdIronApis(page: Page, opts: MockApisOptions = {}) {
   const article = opts.article ?? articleResponse();
+  const journal = opts.journal ?? { data: [] };
 
   await page.route(
     url => isThirdIron(url, '/articles/doi/'),
@@ -47,7 +50,7 @@ export async function mockThirdIronApis(page: Page, opts: MockApisOptions = {}) 
   );
   await page.route(
     url => isThirdIron(url, '/search'),
-    route => route.fulfill({ json: { data: [] } })
+    route => route.fulfill({ json: journal })
   );
   await page.route(
     url => url.hostname === 'api.unpaywall.org',

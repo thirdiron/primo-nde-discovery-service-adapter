@@ -13,7 +13,7 @@ The e2e tests need Node 20.12 or newer, because the config reads `e2e/.env` with
    npm install
    npm run e2e:install-browsers
    ```
-2. Copy `e2e/.env.example` to `e2e/.env` and set `E2E_RECORD_URL`. Use a full-record page for an article with a DOI, on a Primo view whose add-on configuration includes LibKey. To report results to Qase, run `npm run e2e:qase`.
+2. Copy `e2e/.env.example` to `e2e/.env` and set `E2E_RECORD_URL` and `E2E_JOURNAL_RECORD_URL`. Use full-record pages for an article with a DOI and for a journal with online availability, on a Primo view whose add-on configuration includes LibKey. To report results to Qase, run `npm run e2e:qase`.
 
    Paste the URL into the file, not on the command line. When a URL is pasted into a zsh command line, zsh adds a backslash before each `?`, `&` and `=`, which breaks it. The tests stop with a clear error if they see backslashes.
 
@@ -53,7 +53,7 @@ e2e/
   test-data/
     addon-configs.ts        BASE_CONFIG, named SCENARIOS (complete configs, string values),
                             and CAMPUSES / campusKeys() for multi-campus configs
-    article.ts              Third Iron article/journal data and articleResponse(overrides)
+    article.ts              Third Iron article/journal data, articleResponse() and journalResponse()
   helpers/
     test.ts                 `test` with the `addon` fixture; import test/expect from here
     addon-locators.ts       Locators for the add-on's output (buttons, stacks, rows) and LABELS patterns
@@ -70,6 +70,8 @@ e2e/
         stack-plus-browzine-link/
           article-record/
             article-record.spec.ts   viewOption "stack-plus-browzine"
+          link-resolver-and-quick-links/
+            link-resolver-and-quick-links.spec.ts   Alma link resolver link, suppressed Quick Links
       multi-campus/
         multi-campus.spec.ts   One row per campus, prefixes, config fallbacks, max-wait (MC-01 to MC-10)
     smoke.spec.ts           Alma config and live data, no swap or mocks
@@ -81,18 +83,22 @@ e2e/
 
 Import `test` and `expect` from `helpers/test`. The `addon` fixture gives each test:
 
-- `addon.mockApis({ article?, articlesByLibrary? })` mocks the APIs. Call it before `gotoRecord()`. `article` is served for every library and DOI. `articlesByLibrary` overrides it for particular library IDs, for multi-campus views, where each campus looks the record up against its own library. Each entry can set `json`, `status` and `delayMs`.
+- `addon.mockApis({ article?, journal?, articlesByLibrary? })` mocks the APIs. Call it before `gotoRecord()`. `article` is served for every library and DOI, and `journal` for every journal search (use `journalResponse()`). `articlesByLibrary` overrides it for particular library IDs, for multi-campus views, where each campus looks the record up against its own library. Each entry can set `json`, `status` and `delayMs`.
 - `addon.useConfig(config, { addonUrl? })` swaps the config. Call it before `gotoRecord()`.
-- `addon.gotoRecord()` opens `E2E_RECORD_URL`.
+- `addon.gotoRecord()` opens `E2E_RECORD_URL`; `addon.gotoJournalRecord()` opens `E2E_JOURNAL_RECORD_URL`.
 - Locators, all within the first record's slot unless noted:
   - `addon.slot`, `addon.noStackContainer`, `addon.stackContainer`
   - `addon.buttonLabels`: labels of the individual (non-stacked) buttons
-  - `addon.stackMainButtons`: the visible main button of each stack
-  - `addon.menuToggles`: the toggle that opens a stack's menu
-  - `addon.menuItems`: items in the open stack menu. The menu renders in an overlay at the end of `<body>`, outside the slot.
+  - `addon.stackMainButton`: the main button of the stack, in a single-campus stack view option
+  - `addon.stackMainButtons`: the visible main button of each stack, including a no-stack row's stack of Primo links
+  - `addon.stackMenuToggle`: the arrow that opens a stack's menu
+  - `addon.stackMenuOptions`: items in the open stack menu. The menu renders in an overlay at the end of `<body>`, outside the slot.
+  - `addon.stackQuickLinks`: Primo's own direct links (Quick Links, Primo's Unpaywall links) copied into the stack or its menu
   - `addon.browzineButtons`: standalone BrowZine buttons (no-stack, and beside the stack in Stack + BrowZine), not BrowZine links inside a stack
+  - `addon.browzineButtonWithStack`: the label of the BrowZine button beside the stack
+  - `addon.primoOnlineAvailability`: Primo's native `nde-online-availability` element, outside the slot
   - `addon.rows`: the rows of buttons, one per campus in a multi-campus view
-  - `addon.row(i)`: `buttonLabels`, `stackMainButtons`, `menuToggles` and `browzineButtons` scoped to one row
+  - `addon.row(i)`: `buttonLabels`, `stackMainButtons`, `stackMenuToggle` and `browzineButtons` scoped to one row
 
 For example, a campus whose article lookup is slower than the add-on's 8 s max-wait:
 
@@ -140,4 +146,4 @@ If the parameters stop arriving as JSON, response swapping can't work. The fallb
 - Expression of concern, problematic journal, Unpaywall, document delivery and link resolver scenarios
 - Journal records (`search?issns=` responses) and journal covers
 - Search results pages with several records (the locators use the first record)
-- Running in CI. The suite needs network access to a Primo sandbox view and an `E2E_RECORD_URL` secret.
+- Running in CI. The suite needs network access to a Primo sandbox view and `E2E_RECORD_URL` and `E2E_JOURNAL_RECORD_URL` secrets.

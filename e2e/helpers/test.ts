@@ -9,18 +9,22 @@ export type AddonHarness = {
   useConfig(config: AddonConfig, opts?: RouteOptions): Promise<void>;
   /** Mock the Third Iron and Unpaywall APIs. Call before gotoRecord(). */
   mockApis(opts?: MockApisOptions): Promise<void>;
-  /** Open the record page set in E2E_RECORD_URL. */
+  /** Open the article record page set in E2E_RECORD_URL. */
   gotoRecord(): Promise<void>;
+  /** Open the journal record page set in E2E_JOURNAL_RECORD_URL. */
+  gotoJournalRecord(): Promise<void>;
 } & ReturnType<typeof addonLocators>;
 
-function recordUrl(): string {
-  const url = process.env['E2E_RECORD_URL'];
+type RecordUrlVar = 'E2E_RECORD_URL' | 'E2E_JOURNAL_RECORD_URL';
+
+function recordUrl(name: RecordUrlVar): string {
+  const url = process.env[name];
   if (!url) {
-    throw new Error('Set E2E_RECORD_URL in e2e/.env (see e2e/.env.example).');
+    throw new Error(`Set ${name} in e2e/.env (see e2e/.env.example).`);
   }
   if (url.includes('\\')) {
     throw new Error(
-      'E2E_RECORD_URL contains backslashes, likely added by the shell on paste. Set it in e2e/.env.'
+      `${name} contains backslashes, likely added by the shell on paste. Set it in e2e/.env.`
     );
   }
   return url;
@@ -40,7 +44,10 @@ export const test = base.extend<{ addon: AddonHarness }>({
       },
       mockApis: async opts => mockThirdIronApis(page, opts),
       gotoRecord: async () => {
-        await page.goto(recordUrl());
+        await page.goto(recordUrl('E2E_RECORD_URL'));
+      },
+      gotoJournalRecord: async () => {
+        await page.goto(recordUrl('E2E_JOURNAL_RECORD_URL'));
       },
       ...addonLocators(page),
     });

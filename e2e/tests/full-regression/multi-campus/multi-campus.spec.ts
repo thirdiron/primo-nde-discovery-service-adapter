@@ -182,8 +182,8 @@ test.describe('Full Regression > Multi-campus', () => {
     }
 
     // The menu's links carry the campus prefix too.
-    await addon.row(1).menuToggles.click();
-    await expectEachPrefixed(addon.menuItems, VSCHT.prefix);
+    await addon.row(1).stackMenuToggle.click();
+    await expectEachPrefixed(addon.stackMenuOptions, VSCHT.prefix);
   });
 
   test('a campus slower than the 8 s max wait is dropped, and the others render', async ({

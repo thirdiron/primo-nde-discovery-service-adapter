@@ -35,3 +35,8 @@ export const JOURNAL: JournalData = {
 export function articleResponse(overrides: Partial<ArticleData> = {}) {
   return { data: { ...ARTICLE, ...overrides }, included: [JOURNAL] };
 }
+
+/** Builds a journal search response (GET /search?issns=), optionally changing fields. */
+export function journalResponse(overrides: Partial<JournalData> = {}) {
+  return { data: [{ ...JOURNAL, ...overrides }] };
+}
