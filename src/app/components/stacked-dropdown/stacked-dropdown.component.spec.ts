@@ -337,6 +337,51 @@ describe('StackedDropdownComponent', () => {
       expect(buttonTexts(fixture.nativeElement)).toEqual(['NTK: Get PDF']);
     });
 
+    describe('menu toggle accessible name', () => {
+      const twoLinks = [
+        {
+          source: 'quicklink',
+          entityType: 'PDF',
+          url: 'https://example.com/pdf',
+          ariaLabel: 'NTK: Get PDF',
+          label: 'NTK: Get PDF',
+        },
+        {
+          source: 'quicklink',
+          entityType: 'HTML',
+          url: 'https://example.com/html',
+          ariaLabel: 'NTK: Get HTML',
+          label: 'NTK: Get HTML',
+        },
+      ];
+      const toggleAriaLabel = () =>
+        (fixture.nativeElement as HTMLElement)
+          .querySelector('.ti-dropdown-toggle')
+          ?.getAttribute('aria-label');
+
+      it('keeps the plain label when there is no campus prefix', () => {
+        render(twoLinks);
+
+        expect(toggleAriaLabel()).toBe('Open additional links menu');
+      });
+
+      it("starts with the row's campus prefix, so each campus's toggle has its own name", () => {
+        componentRef.setInput('labelPrefix', 'NTK:');
+        render(twoLinks);
+
+        expect(toggleAriaLabel()).toBe('NTK: Open additional links menu');
+      });
+
+      it('updates when the prefix changes', () => {
+        componentRef.setInput('labelPrefix', 'NTK:');
+        render(twoLinks);
+        componentRef.setInput('labelPrefix', 'VSCHT:');
+        fixture.detectChanges();
+
+        expect(toggleAriaLabel()).toBe('VSCHT: Open additional links menu');
+      });
+    });
+
     it('renders Third Iron labels unprefixed when links carry no prefix', () => {
       const links = [
         {

@@ -55,6 +55,7 @@ const createAvailabilityDomFake = (): AvailabilityDomFake =>
 })
 class StackedDropdownStubComponent {
   @Input() links: any[] = [];
+  @Input() labelPrefix = '';
 }
 
 @Component({
@@ -1583,6 +1584,12 @@ describe('ThirdIronButtonsComponent', () => {
         'VSCHT: Get PDF',
         'UOCHB: Get PDF',
       ]);
+      // The row's prefix names each stack's menu toggle for screen readers.
+      expect(stubInputs(StackedDropdownStubComponent).map(d => d.labelPrefix)).toEqual([
+        'NTK:',
+        'VSCHT:',
+        'UOCHB:',
+      ]);
       expect(buildPrimoLinksSpy.calls.allArgs().map(args => args[4])).toEqual([
         'NTK:',
         'VSCHT:',
@@ -1620,6 +1627,11 @@ describe('ThirdIronButtonsComponent', () => {
       expect(el().querySelectorAll('.ti-stack-options-container').length).toBe(3);
       expect(stubInputs(StackedDropdownStubComponent).length).toBe(3);
       expect(stubInputs(BrowzineButtonStubComponent).length).toBe(0);
+      expect(stubInputs(StackedDropdownStubComponent).map(d => d.labelPrefix)).toEqual([
+        'NTK:',
+        'VSCHT:',
+        'UOCHB:',
+      ]);
     }));
 
     it('gives a campus with no Third Iron content a prefixed Primo-only row', fakeAsync(() => {
@@ -1630,6 +1642,8 @@ describe('ThirdIronButtonsComponent', () => {
       const primoOnlyRow = component.campusRows[1];
       expect(primoOnlyRow.links).toEqual([primoLink('VSCHT:')]);
       expect(primoOnlyRow.displayInfo.mainButtonType).toBe(ButtonType.None);
+      // Primo links carry the prefix only in their labels, so the row passes it to the dropdown.
+      expect(stubInputs(StackedDropdownStubComponent)[1].labelPrefix).toBe('VSCHT:');
       // Primo-only rows use Primo's links only, for the record's entity type.
       expect(buildPrimoLinksSpy).toHaveBeenCalledOnceWith(
         jasmine.anything(),

@@ -23,7 +23,7 @@
         @if (viewOption !== ViewOptionType.NoStack && row.links.length > 0) {
           <!-- dealing with stack options -->
           <div class="ti-stack-options-container">
-            <stacked-dropdown [links]="row.links"></stacked-dropdown>
+            <stacked-dropdown [links]="row.links" [labelPrefix]="row.labelPrefix"></stacked-dropdown>
             @if (
               viewOption === ViewOptionType.StackPlusBrowzine &&
               row.displayInfo.showBrowzineButton &&
@@ -62,7 +62,7 @@
               ></article-link-button>
             }
             @if (row.links.length > 0) {
-              <stacked-dropdown [links]="row.links"></stacked-dropdown>
+              <stacked-dropdown [links]="row.links" [labelPrefix]="row.labelPrefix"></stacked-dropdown>
             }
             @if (row.displayInfo.showBrowzineButton && row.displayInfo.browzineUrl) {
               <custom-browzine-button
