@@ -9,8 +9,10 @@ export type AddonHarness = {
   useConfig(config: AddonConfig, opts?: RouteOptions): Promise<void>;
   /** Mock the Third Iron and Unpaywall APIs. Call before gotoRecord(). */
   mockApis(opts?: { article?: object; journal?: object }): Promise<void>;
-  /** Open the record page set in E2E_RECORD_URL. */
-  gotoRecord(url?: string): Promise<void>;
+  /** Open the article record page set in E2E_RECORD_URL. */
+  gotoRecord(): Promise<void>;
+  /** Open the journal record page set in E2E_JOURNAL_RECORD_URL. */
+  gotoJournalRecord(): Promise<void>;
   slot: Locator;
   buttonLabels: Locator;
   noStackContainer: Locator;
@@ -20,6 +22,7 @@ export type AddonHarness = {
   stackMenuOptions: Locator;
   browzineButtonWithStack: Locator;
   primoOnlineAvailability: Locator;
+  stackQuickLinks: Locator;
 };
 
 type RecordUrlVar = 'E2E_RECORD_URL' | 'E2E_JOURNAL_RECORD_URL';
@@ -50,8 +53,11 @@ export const test = base.extend<{ addon: AddonHarness }>({
         routes.push(await routeAddonConfig(page, config, opts));
       },
       mockApis: async opts => mockThirdIronApis(page, opts?.article, opts?.journal),
-      gotoRecord: async (url?: string) => {
-        await page.goto(url ?? recordUrl('E2E_RECORD_URL'));
+      gotoRecord: async () => {
+        await page.goto(recordUrl('E2E_RECORD_URL'));
+      },
+      gotoJournalRecord: async () => {
+        await page.goto(recordUrl('E2E_JOURNAL_RECORD_URL'));
       },
       ...addonLocators(page),
     });

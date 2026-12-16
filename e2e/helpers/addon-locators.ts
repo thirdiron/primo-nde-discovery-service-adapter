@@ -43,5 +43,17 @@ export function addonLocators(page: Page) {
       '.ti-browzine-button-with-stack [data-testid="ti-button-text"]'
     ),
     primoOnlineAvailability: page.locator('nde-online-availability').first(),
+    /**
+     * Primo's direct links (Ex Libris Quick Links and Primo's Unpaywall links) copied into the
+     * stack, as main button or menu option. Their labels can match LibKey's ("Download PDF"), so
+     * they are found by the Primo PDF/HTML icon only they get. The icon doesn't tell the two
+     * sources apart.
+     */
+    stackQuickLinks: slot
+      .locator('.ti-stack-options-container')
+      .locator('primo-pdf-icon, primo-html-icon')
+      .or(
+        page.locator('.cdk-overlay-container.ti-scope').locator('primo-pdf-icon, primo-html-icon')
+      ),
   };
 }
