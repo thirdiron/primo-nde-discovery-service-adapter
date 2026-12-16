@@ -13,7 +13,7 @@ The e2e tests need Node 20.12 or newer, because the config reads `e2e/.env` with
    npm install
    npm run e2e:install-browsers
    ```
-2. Copy `e2e/.env.example` to `e2e/.env` and set `E2E_RECORD_URL` and `E2E_JOURNAL_RECORD_URL`. Use full-record pages for an article with a DOI and for a journal with online availability, on a Primo view whose add-on configuration includes LibKey. To report results to Qase, run `npm run e2e:qase`.
+2. Copy `e2e/.env.example` to `e2e/.env` and set `E2E_RECORD_URL`, `E2E_JOURNAL_RECORD_URL` and `E2E_SEARCH_URL`. Use full-record pages for an article with a DOI and for a journal with online availability, and a search results page with at least two such articles, all on a Primo view whose add-on configuration includes LibKey. The example file has working values for the sandbox view. To report results to Qase, run `npm run e2e:qase`.
 
    Paste the URL into the file, not on the command line. When a URL is pasted into a zsh command line, zsh adds a backslash before each `?`, `&` and `=`, which breaks it. The tests stop with a clear error if they see backslashes.
 
@@ -74,14 +74,30 @@ e2e/
     find-config-request.spec.ts  Discovery diagnostic
 ```
 
+## Glossary
+
+From largest to smallest, a test reaches the add-on's buttons through page → record → slot → container → buttons.
+
+- **View:** a Primo NDE interface, named by the `vid` URL parameter (the sandbox uses `01COLSCHL_INST:LIBKEY_NDE_E2E_TEST`). Each view has its own add-on config in Alma.
+- **Full record page:** Primo's page for one item (`/nde/fulldisplay`), opened by `gotoRecord()` and `gotoJournalRecord()`. It has one record.
+- **Search results page:** Primo's results list (`/nde/search`), opened by `gotoSearch()`. It has one record per result.
+- **Record:** one item on the page, in a Primo `nde-search-result-item-container` element. Records count from 0 in page order. The top-level `addon.*` locators are record 0, and `addon.record(i)` gives the same locators for record `i`.
+- **Slot:** the element where the NDE shell puts the add-on's output for one record, `nde-online-availability-before-from-remote-0` (the number is the add-on's position). Every record has one, even when the add-on renders nothing into it. `addon.slot` is record 0's slot.
+- **View option:** the `viewOption` config value that picks the button layout: `no-stack`, `single-stack` or `stack-plus-browzine`. No Stack renders `noStackContainer`, and the two stack options render `stackContainer`.
+- **Stack:** the dropdown layout. It has a main button, a menu toggle (the arrow), and menu options. The menu opens in an overlay on `document.body`, outside the slot, so `stackMenuOptions` is found on the page rather than in a record.
+- **Primo links:** Primo's own links, which the add-on can copy into its stack: Primo's availability button ("Available Online" or "Other online options", which leads to the Alma link resolver), Ex Libris Quick Links and Primo's Unpaywall links. They come from Primo's `nde-online-availability` element, which `addon.primoOnlineAvailability` finds.
+- **Config swap:** `useConfig()` replacing the Alma config with a fixture from `test-data/addon-configs.ts`. The **swap guard** fails a passing test if the swap never happened.
+- **Mocks:** `mockApis()` answering the add-on's Third Iron and Unpaywall API calls with fixture data, so the buttons depend only on the test.
+- **Scenario:** a named, complete add-on config in `SCENARIOS`, such as `SCENARIOS.noStackPdfLinkDisabled`.
+
 ## Writing a test
 
 Import `test` and `expect` from `helpers/test`. The `addon` fixture gives each test:
 
 - `addon.mockApis({ article? })` mocks the APIs. Call it before `gotoRecord()`.
 - `addon.useConfig(config, { addonUrl? })` swaps the config. Call it before `gotoRecord()`.
-- `addon.gotoRecord()` opens `E2E_RECORD_URL`; `addon.gotoJournalRecord()` opens `E2E_JOURNAL_RECORD_URL`.
-- Locators: `addon.slot`, `addon.buttonLabels`, `addon.noStackContainer`, `addon.stackContainer`.
+- `addon.gotoRecord()` opens `E2E_RECORD_URL`; `addon.gotoJournalRecord()` opens `E2E_JOURNAL_RECORD_URL`; `addon.gotoSearch()` opens `E2E_SEARCH_URL`.
+- Locators: `addon.slot`, `addon.buttonLabels`, `addon.noStackContainer`, `addon.stackContainer`. They target the first record on the page. On a search results page, `addon.record(i)` gives the same locators for record `i`, counting from 0, so `addon.record(1).buttonLabels` are the second result's buttons.
 
 ```ts
 import { SCENARIOS } from '../test-data/addon-configs';
@@ -120,6 +136,6 @@ If the parameters stop arriving as JSON, response swapping can't work. The fallb
 ## Not covered yet
 
 - Expression of concern, problematic journal, Unpaywall, document delivery and link resolver scenarios
-- Journal records (`search?issns=` responses) and journal covers
-- Search results pages with several records (the locators use the first record)
-- Running in CI. The suite needs network access to a Primo sandbox view and `E2E_RECORD_URL` and `E2E_JOURNAL_RECORD_URL` secrets.
+- Journal covers, and journal records with mocked `search?issns=` responses beyond the link resolver case
+- Search results with different buttons per record. `mockApis()` serves one article response for every DOI.
+- Running in CI. The suite needs network access to a Primo sandbox view and `E2E_RECORD_URL`, `E2E_JOURNAL_RECORD_URL` and `E2E_SEARCH_URL` secrets.

@@ -12,12 +12,19 @@ export const LABELS = {
   availableOnline: /Available Online/i,
 };
 
-/** Locators for the add-on's output on the first record on the page. */
-export function addonLocators(page: Page) {
+/**
+ * Locators for the add-on's output on one record. `recordIndex` counts records in page order
+ * from 0. A full-record page has one record; a search results page has one per result.
+ */
+export function addonLocators(page: Page, recordIndex = 0) {
+  // Primo wraps each record in nde-search-result-item-container, on search results and on the
+  // full record page alike. Every record gets the slot, even one the add-on leaves empty.
+  const record = page.locator('nde-search-result-item-container').nth(recordIndex);
+
   // The NDE shell names the slot after the add-on's position, e.g.
   // nde-online-availability-before-from-remote-0, so match on the prefix.
-  const slot = page
-    .locator('xpath=//*[starts-with(local-name(), "nde-online-availability-before")]')
+  const slot = record
+    .locator('xpath=.//*[starts-with(local-name(), "nde-online-availability-before")]')
     .first();
 
   return {
@@ -42,7 +49,7 @@ export function addonLocators(page: Page) {
     browzineButtonWithStack: slot.locator(
       '.ti-browzine-button-with-stack [data-testid="ti-button-text"]'
     ),
-    primoOnlineAvailability: page.locator('nde-online-availability').first(),
+    primoOnlineAvailability: record.locator('nde-online-availability').first(),
     /**
      * Primo's direct links (Ex Libris Quick Links and Primo's Unpaywall links) copied into the
      * stack, as main button or menu option. Their labels can match LibKey's ("Download PDF"), so
