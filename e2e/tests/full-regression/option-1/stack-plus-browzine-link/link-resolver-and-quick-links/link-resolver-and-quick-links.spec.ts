@@ -1,7 +1,7 @@
 import { SCENARIOS } from '../../../../../test-data/addon-configs';
 import { LABELS } from '../../../../../helpers/addon-locators';
 import { test, expect } from '../../../../../helpers/test';
-import { journalResponse } from '../../../../../test-data/article';
+import { journalResponse } from '../../../../../test-data/journal';
 
 test.describe('Full Regression > Option 1 > Stack + BrowZine Link > Link Resolver & Quick Links', () => {
   test(

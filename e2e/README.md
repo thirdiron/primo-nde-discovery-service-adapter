@@ -52,7 +52,8 @@ e2e/
   playwright.config.ts      Loads e2e/.env; "chromium" project runs tests/, "discovery" runs tools/
   test-data/
     addon-configs.ts        BASE_CONFIG and named SCENARIOS (complete configs, string values)
-    article.ts              Third Iron article/journal data and articleResponse(overrides)
+    article.ts              Third Iron article data, articleResponse()
+    journal.ts              Third Iron journal data, journalResponse(), COVER_URL
   helpers/
     test.ts                 `test` with the `addon` fixture; import test/expect from here
     addon-locators.ts       Locators for the add-on's output and LABELS patterns
@@ -69,6 +70,8 @@ e2e/
         stack-plus-browzine-link/
           article-record/
             article-record.spec.ts   viewOption "stack-plus-browzine"
+      primo-host-integration/        Automation ReOrg > Primo host integration
+        search-results.spec.ts       HOST-06: each search result gets its own buttons
     smoke.spec.ts           Alma config and live data, no swap or mocks
   tools/
     find-config-request.spec.ts  Discovery diagnostic
@@ -94,7 +97,7 @@ From largest to smallest, a test reaches the add-on's buttons through page → r
 
 Import `test` and `expect` from `helpers/test`. The `addon` fixture gives each test:
 
-- `addon.mockApis({ article? })` mocks the APIs. Call it before `gotoRecord()`.
+- `addon.mockApis({ article?, articlesByDoi?, journal? })` mocks the APIs. Call it before `gotoRecord()`.
 - `addon.useConfig(config, { addonUrl? })` swaps the config. Call it before `gotoRecord()`.
 - `addon.gotoRecord()` opens `E2E_RECORD_URL`; `addon.gotoJournalRecord()` opens `E2E_JOURNAL_RECORD_URL`; `addon.gotoSearch()` opens `E2E_SEARCH_URL`.
 - Locators: `addon.slot`, `addon.buttonLabels`, `addon.noStackContainer`, `addon.stackContainer`. They target the first record on the page. On a search results page, `addon.record(i)` gives the same locators for record `i`, counting from 0, so `addon.record(1).buttonLabels` are the second result's buttons.
@@ -118,6 +121,8 @@ Guidelines:
 
 - **Configs:** add a named scenario in `test-data/addon-configs.ts` built from `BASE_CONFIG`. Keep values as strings (`'true'`, not `true`), because that's how Primo sends them. `src/app/services/config.service.ts` shows what each key controls.
 - **Article data:** use `articleResponse({ ... })`. For example, `retractionNoticeUrl`, `expressionOfConcernNoticeUrl`, `problematicJournalArticleNoticeUrl` and `documentDeliveryFulfillmentUrl` drive the alert and delivery buttons. The field types come from `src/app/types/tiData.types.ts`.
+- **Several records:** on a search results page, give each record its own response with `articlesByDoi`, keyed by the DOI as Primo shows it. A DOI that isn't listed gets `article`. `E2E_SEARCH_URL`'s two DOIs are in `.env.example`.
+- **Covers:** the fixture journal's cover URL contains "default", which the add-on treats as a placeholder and hides. To show a cover, set `coverImageUrl: COVER_URL`: `journalResponse({ coverImageUrl: COVER_URL })` on a journal record, or `articleResponse({}, { coverImageUrl: COVER_URL })` on an article record, which takes its cover from the included journal. `COVER_URL` is in `test-data/journal.ts`; `mockApis()` serves a small image for it, so nothing external loads.
 - **Button logic:** the order in which buttons are chosen is in `src/app/services/button-info.service.ts`. For example, "Read Article" only appears next to "Download PDF" when `showFormatChoice` is on.
 - **Labels:** views can rename buttons in Alma. One sandbox view shows "View Article" instead of "Read Article". Match labels through `LABELS` so there's one place to adjust.
 - **The swap guard:** if a test calls `useConfig()` but Primo's config request is never intercepted, the test fails with "Primo configuration request was never intercepted". Otherwise it would quietly test the Alma config.
@@ -136,6 +141,5 @@ If the parameters stop arriving as JSON, response swapping can't work. The fallb
 ## Not covered yet
 
 - Expression of concern, problematic journal, Unpaywall, document delivery and link resolver scenarios
-- Journal covers, and journal records with mocked `search?issns=` responses beyond the link resolver case
-- Search results with different buttons per record. `mockApis()` serves one article response for every DOI.
+- Journal cover cases (COV). The harness supports them through `COVER_URL`.
 - Running in CI. The suite needs network access to a Primo sandbox view and `E2E_RECORD_URL`, `E2E_JOURNAL_RECORD_URL` and `E2E_SEARCH_URL` secrets.
