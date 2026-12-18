@@ -10,7 +10,7 @@ import { articleResponse } from '../../../test-data/article';
 import { libraryIdOf } from '../../../helpers/third-iron-api';
 import { test, expect } from '../../../helpers/test';
 
-// Plan cases MC-01 to MC-10. They need an add-on build with multi-campus rows (BZ-11023).
+// Plan cases MC-01 to MC-11. They need an add-on build with multi-campus rows (BZ-11023).
 // Views can rename buttons in Alma, so these check each label's campus prefix, not its text.
 
 const [NTK, VSCHT, UOCHB] = CAMPUSES;
@@ -67,6 +67,33 @@ test.describe('Full Regression > Multi-campus', () => {
     await expect(addon.rows).toHaveCount(2);
     await expectEachPrefixed(addon.row(0).buttonLabels, NTK.prefix);
     await expectEachPrefixed(addon.row(1).buttonLabels, VSCHT.prefix);
+  });
+
+  test('rows follow the campus order in the config, not prefix, library ID or response order', async ({
+    addon,
+  }) => {
+    // VSCHT is campus 1 and NTK campus 2, so the config order matches neither the prefixes'
+    // alphabetical order (NTK, UOCHB, VSCHT) nor the library IDs' order (222, 333, 444).
+    const configOrder = [VSCHT, NTK, UOCHB];
+    // The answers arrive in reverse config order, all well within the 8 s max wait.
+    await addon.mockApis({
+      articlesByLibrary: {
+        [VSCHT.libraryId]: { delayMs: 2_000 },
+        [NTK.libraryId]: { delayMs: 1_000 },
+      },
+    });
+    await addon.useConfig({
+      ...BASE_CONFIG,
+      ...campusKeys(1, VSCHT),
+      ...campusKeys(2, NTK),
+      ...campusKeys(3, UOCHB),
+    });
+    await addon.gotoRecord();
+
+    await expect(addon.rows).toHaveCount(3);
+    for (const [index, campus] of configOrder.entries()) {
+      await expectEachPrefixed(addon.row(index).buttonLabels, campus.prefix);
+    }
   });
 
   test("each campus's lookup uses its own library ID and API key", async ({ addon, page }) => {

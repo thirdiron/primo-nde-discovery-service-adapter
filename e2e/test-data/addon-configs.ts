@@ -39,18 +39,21 @@ export const CAMPUSES = [
   { libraryId: '444', apiKey: 'e2e-campus-3-key', prefix: 'UOCHB:' },
 ] as const;
 
+export type Campus = (typeof CAMPUSES)[number];
+
 /**
  * The config keys for one campus: `libraryId`, `apiKey` and `campusLabelPrefix` for campus 1,
  * `campus<n>LibraryId`, `campus<n>ApiKey` and `campus<n>LabelPrefix` for campuses 2 and 3.
+ * By default slot n holds CAMPUSES[n - 1]; pass `campus` to put another campus in that slot.
  */
-export function campusKeys(campus: 1 | 2 | 3): AddonConfig {
-  const { libraryId, apiKey, prefix } = CAMPUSES[campus - 1];
-  return campus === 1
+export function campusKeys(slot: 1 | 2 | 3, campus: Campus = CAMPUSES[slot - 1]): AddonConfig {
+  const { libraryId, apiKey, prefix } = campus;
+  return slot === 1
     ? { libraryId, apiKey, campusLabelPrefix: prefix }
     : {
-        [`campus${campus}LibraryId`]: libraryId,
-        [`campus${campus}ApiKey`]: apiKey,
-        [`campus${campus}LabelPrefix`]: prefix,
+        [`campus${slot}LibraryId`]: libraryId,
+        [`campus${slot}ApiKey`]: apiKey,
+        [`campus${slot}LabelPrefix`]: prefix,
       };
 }
 

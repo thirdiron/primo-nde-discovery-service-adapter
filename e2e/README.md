@@ -73,7 +73,7 @@ e2e/
           link-resolver-and-quick-links/
             link-resolver-and-quick-links.spec.ts   Alma link resolver link, suppressed Quick Links
       multi-campus/
-        multi-campus.spec.ts   One row per campus, prefixes, config fallbacks, max-wait (MC-01 to MC-10)
+        multi-campus.spec.ts   One row per campus in config order, prefixes, config fallbacks, max-wait (MC-01 to MC-11)
     smoke.spec.ts           Alma config and live data, no swap or mocks
   tools/
     find-config-request.spec.ts  Discovery diagnostic
@@ -124,7 +124,7 @@ test('PDF link disabled falls back to the article link', async ({ addon }) => {
 Guidelines:
 
 - **Configs:** add a named scenario in `test-data/addon-configs.ts` built from `BASE_CONFIG`. Keep values as strings (`'true'`, not `true`), because that's how Primo sends them. `src/app/services/config.service.ts` shows what each key controls.
-- **Multi-campus configs:** build them from `campusKeys(1)`, `campusKeys(2)` and `campusKeys(3)`, which give each campus's library ID, API key and label prefix keys. `CAMPUSES` holds the same values for assertions and for `articlesByLibrary`. These tests need an add-on build with multi-campus rows, so point `E2E_RECORD_URL` at a view that loads one.
+- **Multi-campus configs:** build them from `campusKeys(1)`, `campusKeys(2)` and `campusKeys(3)`, which give each campus's library ID, API key and label prefix keys. Pass a campus as the second argument to put it in another slot, e.g. `campusKeys(1, CAMPUSES[1])`. `CAMPUSES` holds the same values for assertions and for `articlesByLibrary`. These tests need an add-on build with multi-campus rows, so point `E2E_RECORD_URL` at a view that loads one.
 - **Article data:** use `articleResponse({ ... })`. For example, `retractionNoticeUrl`, `expressionOfConcernNoticeUrl`, `problematicJournalArticleNoticeUrl` and `documentDeliveryFulfillmentUrl` drive the alert and delivery buttons. The field types come from `src/app/types/tiData.types.ts`.
 - **Button logic:** the order in which buttons are chosen is in `src/app/services/button-info.service.ts`. For example, "Read Article" only appears next to "Download PDF" when `showFormatChoice` is on.
 - **Labels:** views can rename buttons in Alma. One sandbox view shows "View Article" instead of "Read Article". Match labels through `LABELS` so there's one place to adjust.
