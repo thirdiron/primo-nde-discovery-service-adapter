@@ -51,13 +51,14 @@ Tests run against whichever add-on build the Primo view loads. That's set by the
 e2e/
   playwright.config.ts      Loads e2e/.env; "chromium" project runs tests/, "discovery" runs tools/
   test-data/
-    addon-configs.ts        BASE_CONFIG and named SCENARIOS (complete configs, string values)
-    article.ts              Third Iron article/journal data and articleResponse(overrides)
+    addon-configs.ts        BASE_CONFIG, named SCENARIOS (complete configs, string values),
+                            and CAMPUSES / campusKeys() for multi-campus configs
+    article.ts              Third Iron article/journal data, articleResponse() and journalResponse()
   helpers/
     test.ts                 `test` with the `addon` fixture; import test/expect from here
-    addon-locators.ts       Locators for the add-on's output and LABELS patterns
+    addon-locators.ts       Locators for the add-on's output (buttons, stacks, rows) and LABELS patterns
     route-addon-config.ts   Swaps the config in Primo's response
-    third-iron-api.ts       Third Iron and Unpaywall API mocks
+    third-iron-api.ts       Third Iron and Unpaywall API mocks, per library when needed
   tests/
     full-regression/        Mirrors the Qase PRIMONDE suite tree (Full Regression > Option 1 > ...),
       option-1/             one lowercase kebab-case folder per suite
@@ -69,6 +70,10 @@ e2e/
         stack-plus-browzine-link/
           article-record/
             article-record.spec.ts   viewOption "stack-plus-browzine"
+          link-resolver-and-quick-links/
+            link-resolver-and-quick-links.spec.ts   Alma link resolver link, suppressed Quick Links
+      multi-campus/
+        multi-campus.spec.ts   One row per campus in config order, prefixes, config fallbacks, max-wait (MC-01 to MC-11)
     smoke.spec.ts           Alma config and live data, no swap or mocks
   tools/
     find-config-request.spec.ts  Discovery diagnostic
@@ -78,10 +83,28 @@ e2e/
 
 Import `test` and `expect` from `helpers/test`. The `addon` fixture gives each test:
 
-- `addon.mockApis({ article? })` mocks the APIs. Call it before `gotoRecord()`.
+- `addon.mockApis({ article?, journal?, articlesByLibrary? })` mocks the APIs. Call it before `gotoRecord()`. `article` is served for every library and DOI, and `journal` for every journal search (use `journalResponse()`). `articlesByLibrary` overrides it for particular library IDs, for multi-campus views, where each campus looks the record up against its own library. Each entry can set `json`, `status` and `delayMs`.
 - `addon.useConfig(config, { addonUrl? })` swaps the config. Call it before `gotoRecord()`.
 - `addon.gotoRecord()` opens `E2E_RECORD_URL`; `addon.gotoJournalRecord()` opens `E2E_JOURNAL_RECORD_URL`.
-- Locators: `addon.slot`, `addon.buttonLabels`, `addon.noStackContainer`, `addon.stackContainer`.
+- Locators, all within the first record's slot unless noted:
+  - `addon.slot`, `addon.noStackContainer`, `addon.stackContainer`
+  - `addon.buttonLabels`: labels of the individual (non-stacked) buttons
+  - `addon.stackMainButton`: the main button of the stack, in a single-campus stack view option
+  - `addon.stackMainButtons`: the visible main button of each stack, including a no-stack row's stack of Primo links
+  - `addon.stackMenuToggle`: the arrow that opens a stack's menu
+  - `addon.stackMenuOptions`: items in the open stack menu. The menu renders in an overlay at the end of `<body>`, outside the slot.
+  - `addon.stackQuickLinks`: Primo's own direct links (Quick Links, Primo's Unpaywall links) copied into the stack or its menu
+  - `addon.browzineButtons`: standalone BrowZine buttons (no-stack, and beside the stack in Stack + BrowZine), not BrowZine links inside a stack
+  - `addon.browzineButtonWithStack`: the label of the BrowZine button beside the stack
+  - `addon.primoOnlineAvailability`: Primo's native `nde-online-availability` element, outside the slot
+  - `addon.rows`: the rows of buttons, one per campus in a multi-campus view
+  - `addon.row(i)`: `buttonLabels`, `stackMainButtons`, `stackMenuToggle` and `browzineButtons` scoped to one row
+
+For example, a campus whose article lookup is slower than the add-on's 8 s max-wait:
+
+```ts
+await addon.mockApis({ articlesByLibrary: { '333': { delayMs: 10_000 } } });
+```
 
 ```ts
 import { SCENARIOS } from '../test-data/addon-configs';
@@ -101,6 +124,7 @@ test('PDF link disabled falls back to the article link', async ({ addon }) => {
 Guidelines:
 
 - **Configs:** add a named scenario in `test-data/addon-configs.ts` built from `BASE_CONFIG`. Keep values as strings (`'true'`, not `true`), because that's how Primo sends them. `src/app/services/config.service.ts` shows what each key controls.
+- **Multi-campus configs:** build them from `campusKeys(1)`, `campusKeys(2)` and `campusKeys(3)`, which give each campus's library ID, API key and label prefix keys. Pass a campus as the second argument to put it in another slot, e.g. `campusKeys(1, CAMPUSES[1])`. `CAMPUSES` holds the same values for assertions and for `articlesByLibrary`. These tests need an add-on build with multi-campus rows, so point `E2E_RECORD_URL` at a view that loads one.
 - **Article data:** use `articleResponse({ ... })`. For example, `retractionNoticeUrl`, `expressionOfConcernNoticeUrl`, `problematicJournalArticleNoticeUrl` and `documentDeliveryFulfillmentUrl` drive the alert and delivery buttons. The field types come from `src/app/types/tiData.types.ts`.
 - **Button logic:** the order in which buttons are chosen is in `src/app/services/button-info.service.ts`. For example, "Read Article" only appears next to "Download PDF" when `showFormatChoice` is on.
 - **Labels:** views can rename buttons in Alma. One sandbox view shows "View Article" instead of "Read Article". Match labels through `LABELS` so there's one place to adjust.
