@@ -184,7 +184,7 @@ export class ButtonInfoService {
         );
       }
       if (entityType === EntityType.Journal) {
-        const issn = this.searchEntityService.getIssn(entity);
+        const issn = this.searchEntityService.getIssns(entity);
         this.debugLog.debug('ButtonInfo.getDisplayInfo.journal', {
           issn,
           campus: campus?.index ?? null,
@@ -240,6 +240,8 @@ export class ButtonInfoService {
   ): { response: ApiResult; displayInfo: DisplayWaterfallResponse } {
     const data = this.httpService.getData(response);
     const journal = this.httpService.getIncludedJournal(response);
+    const problematicJournalNoticeUrl =
+      type === EntityType.Journal ? this.httpService.getProblematicJournalNoticeUrl(response) : '';
     const defaultReturn = {
       response,
       displayInfo: DEFAULT_DISPLAY_WATERFALL_RESPONSE,
@@ -257,6 +259,19 @@ export class ButtonInfoService {
     // If our response object data isn't an Article and isn't a Journal,
     // we can't proceed, so return the default empty button info
     if (!this.httpService.isArticle(data) && !this.httpService.isJournal(data)) {
+      // getData keeps only BrowZine-enabled journals, so a problematic journal without BrowZine
+      // lands here. Its notice still shows, on its own: there just isn't a BrowZine link to go with it.
+      if (problematicJournalNoticeUrl && this.configService.showProblematicJournal()) {
+        return {
+          response,
+          displayInfo: {
+            ...DEFAULT_DISPLAY_WATERFALL_RESPONSE,
+            entityType: type,
+            mainButtonType: ButtonType.ProblematicJournal,
+            mainUrl: problematicJournalNoticeUrl,
+          },
+        };
+      }
       this.debugLog.debug('ButtonInfo.displayWaterfall.defaultReturn.invalidData', {
         entityType: type,
         status: (response as any)?.status ?? null,
@@ -304,6 +319,14 @@ export class ButtonInfoService {
     ) {
       buttonType = ButtonType.ProblematicJournalArticle;
       linkUrl = problematicJournalArticleNoticeUrl;
+    } else if (
+      problematicJournalNoticeUrl &&
+      type === EntityType.Journal &&
+      this.configService.showProblematicJournal()
+    ) {
+      // Journal records: the notice is the main button; the BrowZine journal link still shows after it.
+      buttonType = ButtonType.ProblematicJournal;
+      linkUrl = problematicJournalNoticeUrl;
     }
 
     // DirectToPDF
@@ -803,6 +826,7 @@ export class ButtonInfoService {
       case ButtonType.Retraction:
       case ButtonType.ExpressionOfConcern:
       case ButtonType.ProblematicJournalArticle:
+      case ButtonType.ProblematicJournal:
         isAlertType = true;
         break;
     }

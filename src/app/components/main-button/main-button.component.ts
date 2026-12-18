@@ -102,7 +102,9 @@ export class MainButtonComponent {
           translationKey: 'LibKey.articleExpressionOfConcernText',
           fallbackText: 'Expression of Concern',
         };
+      // Journal records share the article-level label (and its customization).
       case ButtonType.ProblematicJournalArticle:
+      case ButtonType.ProblematicJournal:
         return {
           translationKey: 'LibKey.problematicJournalText',
           fallbackText: 'Problematic Journal',
@@ -156,6 +158,7 @@ export class MainButtonComponent {
         icon = IconType.ArticleAlert;
         break;
       case ButtonType.ProblematicJournalArticle:
+      case ButtonType.ProblematicJournal:
         icon = IconType.ArticleAlert;
         break;
       case ButtonType.DirectToPDF:

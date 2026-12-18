@@ -42,7 +42,9 @@ export class JournalCoverService {
 
     const isArticle = this.searchEntityService.isArticle(entity);
     const doi = this.searchEntityService.getDoi(entity);
-    const issn = this.searchEntityService.getIssn(entity);
+    // getIssns, as the buttons use, so both lookups share one cached response (and the API records
+    // one problematic-journal impression, not two).
+    const issn = this.searchEntityService.getIssns(entity);
 
     // If a DOI is present, use the article endpoint (it returns the journal via include=journal).
     if (isArticle && doi) {

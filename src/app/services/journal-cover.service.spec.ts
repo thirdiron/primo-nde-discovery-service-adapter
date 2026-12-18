@@ -175,6 +175,31 @@ describe('JournalCoverService', () => {
     expect(actual).toBe('');
   });
 
+  it('looks a journal up by its print ISSN and eISSN, sharing the request the buttons make', () => {
+    const entity = {
+      pnx: {
+        display: { type: ['journal'] },
+        addata: { issn: ['1941-5923'], eissn: ['1941-5924'] },
+      },
+    } as unknown as SearchEntity;
+    const coverUrl = 'https://assets.thirdiron.com/images/covers/1941-5923.png';
+
+    // The buttons look the record up first (ButtonInfoService passes getIssns to getJournal).
+    TestBed.inject(HttpService).getJournal('19415923%2C19415924').subscribe();
+    httpTesting
+      .expectOne(r => r.url.includes('/search?issns=19415923%2C19415924'))
+      .flush({
+        data: [{ id: 42999, issn: '19415923', browzineEnabled: true, coverImageUrl: coverUrl }],
+      });
+
+    let actual = 'UNSET';
+    service.getJournalCoverUrl(entity).subscribe(url => (actual = url));
+
+    // One request per record: a second one would also double the API's problematic-journal impressions.
+    httpTesting.expectNone(() => true);
+    expect(actual).toBe(coverUrl);
+  });
+
   describe('multi-campus', () => {
     const MULTI_CAMPUS_PARAMETERS = {
       ...MOCK_MODULE_PARAMETERS,
