@@ -42,6 +42,15 @@ export type MockApisOptions = {
   journal?: object;
 };
 
+/**
+ * Hosts of the links the fixtures give the add-on to open: e2e.example.org for the PDF, article and
+ * notice links, and browzine.com for BrowZine links, which keep realistic URLs. `mockApis()`
+ * answers both with a blank page.
+ */
+const FIXTURE_LINK_HOSTS = ['e2e.example.org', 'browzine.com'];
+
+const BLANK_PAGE = '<!doctype html><title>E2E fixture link</title>';
+
 const isThirdIron = (url: URL, path: string) =>
   url.hostname === 'public-api.thirdiron.com' && url.pathname.includes(path);
 
@@ -59,7 +68,8 @@ export const doiOf = (url: string | URL) =>
 /**
  * Mocks the Third Iron and Unpaywall APIs so the buttons depend only on the test's data.
  * Every library and DOI gets `article` unless the options list it, so the record only needs to
- * be an article. `COVER_URL` is answered with a small image, so a cover test loads nothing external.
+ * be an article. `COVER_URL` is answered with a small image, and every other URL on
+ * `FIXTURE_LINK_HOSTS` with a blank page, so a cover or click test loads nothing external.
  */
 export async function mockThirdIronApis(page: Page, opts: MockApisOptions = {}) {
   const article = opts.article ?? articleResponse();
@@ -87,6 +97,13 @@ export async function mockThirdIronApis(page: Page, opts: MockApisOptions = {}) 
   );
   await page.route(COVER_URL, route =>
     route.fulfill({ contentType: 'image/png', body: COVER_IMAGE_PNG })
+  );
+  // A link the add-on opens in a new tab loads in another page, which page.route() doesn't
+  // reach, so route these on the browser context. page.route() takes precedence, so the cover
+  // image above still gets its image.
+  await page.context().route(
+    url => FIXTURE_LINK_HOSTS.includes(url.hostname),
+    route => route.fulfill({ contentType: 'text/html', body: BLANK_PAGE })
   );
 }
 
