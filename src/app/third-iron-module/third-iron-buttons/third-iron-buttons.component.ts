@@ -13,13 +13,15 @@ import { BrowzineButtonComponent } from '../../components/browzine-button/browzi
 import { SearchEntity } from '../../types/searchEntity.types';
 import { DisplayWaterfallResponse } from '../../types/displayWaterfallResponse.types';
 import { SearchEntityService } from '../../services/search-entity.service';
-import { ButtonInfoService } from '../../services/button-info.service';
+import { ButtonInfoService, PrimoLinkTextBundle } from '../../services/button-info.service';
 import { ConfigService } from 'src/app/services/config.service';
 import { AsyncPipe } from '@angular/common';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ArticleLinkButtonComponent } from 'src/app/components/article-link-button/article-link-button.component';
 import { MainButtonComponent } from 'src/app/components/main-button/main-button.component';
-import { StackLink, PrimoViewModel } from 'src/app/types/primoViewModel.types';
+import { PrimoViewModel } from 'src/app/types/primoViewModel.types';
+import { CampusDisplayInfo, CampusRow } from 'src/app/types/campusConfig.types';
+import { DEFAULT_DISPLAY_WATERFALL_RESPONSE } from 'src/app/shared/displayWaterfall.constants';
 import { MatIconModule } from '@angular/material/icon';
 import { ViewOptionType } from 'src/app/shared/view-option.enum';
 import { ButtonType } from 'src/app/shared/button-type.enum';
@@ -39,6 +41,13 @@ import { registerDebugHost } from 'src/app/debug/debug-controller';
 import { TranslationService } from 'src/app/services/translation.service';
 import { PrimoAvailabilityDomController } from 'src/app/shared/primo-availability-dom';
 import { TI_SCOPE_CLASS } from 'src/app/styles/css-scope';
+
+// Everything one render of the campus rows needs: the campuses settled so far, plus Primo's state.
+interface CampusRenderInput {
+  results: CampusDisplayInfo[];
+  viewModel: PrimoViewModel;
+  primoLinkLabels: PrimoLinkTextBundle;
+}
 
 @Component({
   selector: 'custom-third-iron-buttons',
@@ -95,8 +104,9 @@ export class ThirdIronButtonsComponent {
     return this._hostComponent;
   }
   elementRef: ElementRef;
-  combinedLinks: StackLink[] = []; // used to build custom merged array of online services for stack views
-  primoLinks: StackLink[] = []; // used to build array of Primo only links for NoStack view option
+  // One row per campus to render, in campus order. Single-campus views have exactly one row, with
+  // no label prefix.
+  campusRows: CampusRow[] = [];
   showDropdown = false;
   viewOption = this.configService.getViewOption();
   hasThirdIronSourceItems = false;
@@ -124,10 +134,20 @@ export class ThirdIronButtonsComponent {
   private enhanceCommitTimer: ReturnType<typeof setTimeout> | null = null;
   private maxWaitTimer: ReturnType<typeof setTimeout> | null = null;
 
+  // **Campus settling (per record)**
+  // The latest settled campuses (plus Primo's state), so the max-wait fallback can render them.
+  private latestCampusInput: CampusRenderInput | null = null;
+  // The campuses whose rows render for this record, fixed at the first render: every campus once all
+  // have settled, or the ones settled by max-wait. A campus that settles later gets no row.
+  // null until then.
+  private renderedCampusIndexes: Set<number> | null = null;
+
   // Expose enum to template
   ViewOptionType = ViewOptionType;
 
-  displayInfo$!: Observable<DisplayWaterfallResponse | null>;
+  // Drives the per-record enhancement (phase transitions, native-button hiding, building
+  // `campusRows`). The template reads `campusRows`; this stream only needs a subscriber.
+  enhancement$!: Observable<void>;
 
   // Exposed to template (async pipe) and used for link building.
   // This comes from HostComponentProxy so downstream always sees the latest PrimoViewModel, even if
@@ -225,10 +245,10 @@ export class ThirdIronButtonsComponent {
       distinctUntilChanged((a, b) => getPrimoHostRecordKey(a) === getPrimoHostRecordKey(b))
     );
 
-    // Drive displayInfo$ from a single pipeline keyed on the current host record.
+    // Drive enhancement$ from a single pipeline keyed on the current host record.
     // Using switchMap cancels the previous record's inner stream immediately on record changes,
     // preventing "stale record + new viewModel" emissions that can overwrite our link state.
-    this.displayInfo$ = hostRecord$.pipe(
+    this.enhancement$ = hostRecord$.pipe(
       switchMap(record => {
         this.debugLog.debug('ThirdIronButtons.ngOnInit.hostRecord', {
           recordKey: getPrimoHostRecordKey(record),
@@ -242,7 +262,7 @@ export class ThirdIronButtonsComponent {
             this.debugLog.safeSearchEntityMeta(record)
           );
           this.enterPassthrough('shouldEnhanceButtons=false');
-          return of(null);
+          return of(undefined);
         }
 
         this.debugLog.debug('ThirdIronButtons.enhance.start', {
@@ -255,13 +275,15 @@ export class ThirdIronButtonsComponent {
         // enhance-eligible records.
         this.enterLoading();
 
+        // Every campus is looked up in parallel; getCampusDisplayInfo emits each time one settles.
+        const campusCount = this.configService.getCampuses().length;
         return combineLatest([
-          this.buttonInfoService.getDisplayInfo(record),
+          this.buttonInfoService.getCampusDisplayInfo(record),
           this.viewModel$,
           this.primoLinkLabels$,
         ]).pipe(
-          map(([displayInfo, viewModel, primoLinkLabels]) =>
-            this.applyEnhancement(displayInfo, viewModel, primoLinkLabels)
+          map(([results, viewModel, primoLinkLabels]) =>
+            this.onCampusResults({ results, viewModel, primoLinkLabels }, campusCount)
           )
         );
       }),
@@ -269,24 +291,41 @@ export class ThirdIronButtonsComponent {
       shareReplay({ bufferSize: 1, refCount: true })
     );
 
-    // The template only reads displayInfo$/viewModel$ (via async pipe) inside the
-    // `buttonsPhase === 'enhanced'` block, but it's this very pipeline that *sets* buttonsPhase and
-    // performs the eager-hide / skeleton side-effects. Subscribe here so the phase transitions run
-    // regardless of what the template is currently rendering. shareReplay lets the template's later
-    // async-pipe subscription share this same source (so we don't issue duplicate LibKey calls).
-    this.displayInfo$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe();
+    // It's this pipeline that *sets* buttonsPhase and campusRows and performs the eager-hide /
+    // skeleton side-effects, and the template doesn't subscribe to it. Subscribe here so the phase
+    // transitions run regardless of what the template is currently rendering. shareReplay lets any
+    // other subscriber share this same source (so we don't issue duplicate LibKey calls).
+    this.enhancement$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe();
   }
 
   /**
-   * Process a settled LibKey result: decide whether we actually have Third Iron content and
-   * transition to the appropriate render phase. Extracted from the pipeline so the loading /
-   * enhanced / passthrough transitions live in one place.
+   * Handle a new set of settled campuses (or a Primo view model / label change). Waits until every
+   * campus has settled before the first render; the max-wait fallback covers campuses that never do.
+   * After the first render, only the campuses rendered then are kept, so a late campus adds no row.
    */
-  private applyEnhancement(
-    displayInfo: DisplayWaterfallResponse,
-    viewModel: PrimoViewModel,
-    primoLinkLabels: Parameters<ButtonInfoService['buildCombinedLinks']>[2]
-  ): DisplayWaterfallResponse {
+  private onCampusResults(input: CampusRenderInput, campusCount: number): void {
+    this.latestCampusInput = input;
+
+    if (this.renderedCampusIndexes === null) {
+      if (input.results.length < campusCount) {
+        this.debugLog.debug('ThirdIronButtons.campuses.waiting', {
+          settled: input.results.map(result => result.campus.index),
+          campusCount,
+        });
+        return;
+      }
+      this.renderedCampusIndexes = new Set(input.results.map(result => result.campus.index));
+    }
+
+    this.applyEnhancement(input);
+  }
+
+  /**
+   * Process the settled campuses: decide whether any has Third Iron content and transition to the
+   * appropriate render phase. Extracted from the pipeline so the loading / enhanced / passthrough
+   * transitions live in one place.
+   */
+  private applyEnhancement({ results, viewModel, primoLinkLabels }: CampusRenderInput): void {
     this.debugLog.debug('ThirdIronButtons.viewModel', {
       ...getPrimoViewModelMeta(viewModel),
       ariaLabel: viewModel?.ariaLabel ?? null,
@@ -300,17 +339,22 @@ export class ThirdIronButtonsComponent {
       ),
     });
 
-    const viewOption = this.viewOption;
+    const renderedIndexes = this.renderedCampusIndexes;
+    const campusResults = renderedIndexes
+      ? results.filter(result => renderedIndexes.has(result.campus.index))
+      : results;
 
-    // If the TI API / waterfall yields no TI-specific button(s), we should leave the host Primo UI
-    // untouched and render nothing from this component.
-    this.hasThirdIronSourceItems = this.hasThirdIronAdditions(displayInfo);
+    // If no campus's waterfall yields a TI-specific button, we should leave the host Primo UI
+    // untouched and render nothing from this component (native Primo buttons, shown once, unprefixed).
+    this.hasThirdIronSourceItems = campusResults.some(result =>
+      this.hasThirdIronAdditions(result.displayInfo)
+    );
 
     if (!this.hasThirdIronSourceItems) {
       // Rarer "reverse" path: we eagerly hid the native buttons but there's no TI content to show,
       // so restore them. enterPassthrough handles restore + wrapper collapse + phase reset.
       this.enterPassthrough('hasThirdIronSourceItems=false');
-      return displayInfo;
+      return;
     }
 
     // We are enhancing this record with at least one TI-provided button (main/secondary/BrowZine).
@@ -330,37 +374,72 @@ export class ThirdIronButtonsComponent {
       });
     }
 
-    if (viewOption !== ViewOptionType.NoStack) {
-      // build custom stack options array for StackPlusBrowzine and SingleStack view options
-      // Clear stale NoStack links so template can't get "stuck" on old state.
-      this.primoLinks = [];
-      this.combinedLinks = this.buttonInfoService.buildCombinedLinks(
-        displayInfo,
-        viewModel,
-        primoLinkLabels,
-        this.hostComponent
-      );
-
-      this.debugLog.debug('ThirdIronButtons.combinedLinks', {
-        combinedLinks: this.combinedLinks,
-      });
-    } else {
-      // Build array of Primo only links, filter based on TI config settings.
-      // Pass the record's entity type so the link resolver (Primo availability) link can be
-      // shown/hidden per entity type (article vs journal).
-      this.combinedLinks = [];
-      this.primoLinks = this.buttonInfoService.buildPrimoLinks(
-        viewModel,
-        primoLinkLabels,
-        displayInfo.entityType,
-        this.hostComponent
-      );
-
-      // Primo links are re-rendered via our own `stacked-dropdown` in NoStack mode.
-    }
+    this.campusRows = this.buildCampusRows(campusResults, viewModel, primoLinkLabels);
+    this.debugLog.debug('ThirdIronButtons.campusRows', {
+      campusRows: this.campusRows.map(row => ({
+        campus: row.campus.index,
+        labelPrefix: row.labelPrefix,
+        links: row.links,
+      })),
+    });
 
     this.commitEnhanced();
-    return displayInfo;
+  }
+
+  /**
+   * Build one row per campus, each exactly as a single-campus view builds its one result. A campus
+   * with Third Iron content always gets a row; a campus without it gets a Primo-only row when Primo
+   * has links to show, and no row otherwise. Primo's links repeat in every row, with the prefix.
+   */
+  private buildCampusRows(
+    campusResults: CampusDisplayInfo[],
+    viewModel: PrimoViewModel,
+    primoLinkLabels: PrimoLinkTextBundle
+  ): CampusRow[] {
+    // The record's entity type, for Primo-only rows: a campus that failed its lookup has none.
+    const recordEntityType =
+      campusResults
+        .map(result => result.displayInfo.entityType)
+        .find(entityType => entityType !== EntityType.Unknown) ?? EntityType.Unknown;
+
+    return campusResults.flatMap(({ campus, displayInfo }): CampusRow[] => {
+      const labelPrefix = campus.labelPrefix;
+
+      if (!this.hasThirdIronAdditions(displayInfo)) {
+        const links = this.buttonInfoService.buildPrimoLinks(
+          viewModel,
+          primoLinkLabels,
+          recordEntityType,
+          this.hostComponent,
+          labelPrefix
+        );
+        if (links.length === 0) return [];
+        const primoOnly = { ...DEFAULT_DISPLAY_WATERFALL_RESPONSE, entityType: recordEntityType };
+        return [{ campus, displayInfo: primoOnly, labelPrefix, links }];
+      }
+
+      // Stack views: one merged stack of TI + Primo links (BrowZine is in it for SingleStack).
+      // NoStack: Primo links only, re-rendered via our own `stacked-dropdown`; the TI buttons
+      // render individually. Pass the record's entity type so the link resolver (Primo
+      // availability) link can be shown/hidden per entity type (article vs journal).
+      const links =
+        this.viewOption !== ViewOptionType.NoStack
+          ? this.buttonInfoService.buildCombinedLinks(
+              displayInfo,
+              viewModel,
+              primoLinkLabels,
+              this.hostComponent,
+              labelPrefix
+            )
+          : this.buttonInfoService.buildPrimoLinks(
+              viewModel,
+              primoLinkLabels,
+              displayInfo.entityType,
+              this.hostComponent,
+              labelPrefix
+            );
+      return [{ campus, displayInfo, labelPrefix, links }];
+    });
   }
 
   /**
@@ -369,6 +448,8 @@ export class ThirdIronButtonsComponent {
    */
   private enterLoading(): void {
     this.clearPhaseTimers();
+    this.latestCampusInput = null;
+    this.renderedCampusIndexes = null;
     this.buttonsPhase = 'loading';
     this.showSkeleton = false;
     this.skeletonShownAt = null;
@@ -395,13 +476,31 @@ export class ThirdIronButtonsComponent {
       this.debugLog.debug('ThirdIronButtons.skeleton.show', {});
     }, this.SKELETON_DELAY_MS);
 
-    // Safety net: if the call never settles (very slow / hung), restore the native buttons so the
-    // user isn't stranded on a skeleton. If the call resolves later, applyEnhancement runs normally.
+    // Safety net: if some campuses never settle (very slow / hung), render the ones that have and
+    // drop the rest for this record. If none have settled, restore the native buttons so the user
+    // isn't stranded on a skeleton; if every campus settles later, the rows render normally.
     this.maxWaitTimer = setTimeout(() => {
       this.maxWaitTimer = null;
       if (this.buttonsPhase !== 'loading') return;
-      this.debugLog.warn('ThirdIronButtons.maxWaitFallback', { maxWaitMs: this.MAX_WAIT_MS });
-      this.enterPassthrough('maxWaitFallback');
+
+      const settled = this.latestCampusInput;
+      if (!settled || settled.results.length === 0) {
+        this.debugLog.warn('ThirdIronButtons.maxWaitFallback', { maxWaitMs: this.MAX_WAIT_MS });
+        this.enterPassthrough('maxWaitFallback');
+        return;
+      }
+
+      const settledIndexes = settled.results.map(result => result.campus.index);
+      this.debugLog.warn('ThirdIronButtons.maxWaitPartialRender', {
+        maxWaitMs: this.MAX_WAIT_MS,
+        renderedCampuses: settledIndexes,
+        droppedCampuses: this.configService
+          .getCampuses()
+          .map(campus => campus.index)
+          .filter(index => !settledIndexes.includes(index)),
+      });
+      this.renderedCampusIndexes = new Set(settledIndexes);
+      this.applyEnhancement(settled);
     }, this.MAX_WAIT_MS);
   }
 
@@ -513,7 +612,6 @@ export class ThirdIronButtonsComponent {
 
   private resetEnhancementState(): void {
     this.hasThirdIronSourceItems = false;
-    this.combinedLinks = [];
-    this.primoLinks = [];
+    this.campusRows = [];
   }
 }

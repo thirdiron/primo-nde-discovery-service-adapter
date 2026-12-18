@@ -251,4 +251,57 @@ describe('BrowzineButtonComponent', () => {
       expect(host.querySelector('base-button')).toBeTruthy();
     });
   });
+
+  describe('Campus label prefix', () => {
+    it('prefixes the visible text and aria-label', async () => {
+      componentRef.setInput('url', 'www.test.browzine.com');
+      componentRef.setInput('entityType', EntityType.Journal);
+      componentRef.setInput('labelPrefix', 'NTK:');
+      fixture.autoDetectChanges();
+      await fixture.whenStable();
+
+      const host = fixture.nativeElement as HTMLElement;
+      expect(host.querySelector('[data-testid="ti-button-text"]')?.textContent?.trim()).toBe(
+        'NTK: View Journal Contents'
+      );
+      expect(host.querySelector('button')?.getAttribute('aria-label')).toBe(
+        'NTK: View Journal Contents'
+      );
+    });
+
+    it('shows the plain translated text when the prefix is empty', async () => {
+      componentRef.setInput('url', 'www.test.browzine.com');
+      componentRef.setInput('entityType', EntityType.Article);
+      fixture.autoDetectChanges();
+      await fixture.whenStable();
+
+      const host = fixture.nativeElement as HTMLElement;
+      expect(host.querySelector('[data-testid="ti-button-text"]')?.textContent?.trim()).toBe(
+        'View Issue Contents'
+      );
+    });
+
+    it('prefixes the stacked button label and aria-label when stack is true', async () => {
+      componentRef.setInput('url', 'https://example.com/browzine');
+      componentRef.setInput('stack', true);
+      componentRef.setInput('entityType', EntityType.Article);
+      componentRef.setInput('labelPrefix', 'VSCHT:');
+      componentRef.setInput('link', {
+        entityType: EntityType.Article,
+        url: 'https://example.com/browzine',
+        label: '',
+        source: 'thirdIron',
+      } as any);
+      fixture.autoDetectChanges();
+      await fixture.whenStable();
+
+      const stacked = fixture.nativeElement.querySelector('stacked-button') as HTMLElement;
+      expect(stacked.querySelector('.quicklink-button-text')?.textContent?.trim()).toBe(
+        'VSCHT: View Issue Contents'
+      );
+      expect(stacked.querySelector('button')?.getAttribute('aria-label')).toBe(
+        'VSCHT: View Issue Contents'
+      );
+    });
+  });
 });
