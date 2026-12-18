@@ -1,9 +1,26 @@
-import type { Page } from '@playwright/test';
+import type { Page, Route } from '@playwright/test';
 import { articleResponse } from '../test-data/article';
 import { COVER_IMAGE_PNG, COVER_URL } from '../test-data/journal';
 
+/** How one library answers article lookups. Every field is optional. */
+export type ArticleMock = {
+  /** Response body. Defaults to the `articlesByDoi` entry for the DOI, then to `article`. */
+  json?: object;
+  /** HTTP status. Defaults to 200. */
+  status?: number;
+  /**
+   * Milliseconds to wait before answering. Use a delay over 8000 to miss the add-on's max-wait,
+   * after which it renders the campuses that have answered.
+   */
+  delayMs?: number;
+};
+
+/**
+ * Article responses, most specific first: an `articlesByLibrary` entry's `json`, then the
+ * `articlesByDoi` entry for the DOI, then `article`.
+ */
 export type MockApisOptions = {
-  /** Article response for every DOI not in `articlesByDoi`. Defaults to `articleResponse()`. */
+  /** Article response for every library and DOI not listed below. Defaults to `articleResponse()`. */
   article?: object;
   /**
    * Article responses for particular DOIs, for pages with several records, e.g. a search
@@ -16,12 +33,21 @@ export type MockApisOptions = {
    * }
    */
   articlesByDoi?: Record<string, object>;
+  /**
+   * Article mocks for particular library IDs, for multi-campus views: each campus looks the
+   * record up against its own library. A library that isn't listed answers with 200 and no delay.
+   */
+  articlesByLibrary?: Record<string, ArticleMock>;
   /** Journal search response (GET /search?issns=). Defaults to no journals, `{ data: [] }`. */
   journal?: object;
 };
 
 const isThirdIron = (url: URL, path: string) =>
   url.hostname === 'public-api.thirdiron.com' && url.pathname.includes(path);
+
+/** The library ID in a Third Iron API path, /public/v1/libraries/{id}/... */
+export const libraryIdOf = (url: string | URL) =>
+  new URL(url).pathname.match(/\/libraries\/([^/]+)\//)?.[1] ?? '';
 
 /**
  * The DOI in a Third Iron article lookup, /public/v1/libraries/{id}/articles/doi/{doi}, lower
@@ -32,8 +58,8 @@ export const doiOf = (url: string | URL) =>
 
 /**
  * Mocks the Third Iron and Unpaywall APIs so the buttons depend only on the test's data.
- * Every DOI gets `article` unless `articlesByDoi` lists it, so the record only needs to be an
- * article. `COVER_URL` is answered with a small image, so a cover test loads nothing external.
+ * Every library and DOI gets `article` unless the options list it, so the record only needs to
+ * be an article. `COVER_URL` is answered with a small image, so a cover test loads nothing external.
  */
 export async function mockThirdIronApis(page: Page, opts: MockApisOptions = {}) {
   const article = opts.article ?? articleResponse();
@@ -44,7 +70,12 @@ export async function mockThirdIronApis(page: Page, opts: MockApisOptions = {}) 
 
   await page.route(
     url => isThirdIron(url, '/articles/doi/'),
-    route => route.fulfill({ json: byDoi.get(doiOf(route.request().url())) ?? article })
+    route => {
+      const url = route.request().url();
+      const mock = opts.articlesByLibrary?.[libraryIdOf(url)] ?? {};
+      const json = mock.json ?? byDoi.get(doiOf(url)) ?? article;
+      return fulfill(route, json, mock.status, mock.delayMs);
+    }
   );
   await page.route(
     url => isThirdIron(url, '/search'),
@@ -57,4 +88,16 @@ export async function mockThirdIronApis(page: Page, opts: MockApisOptions = {}) 
   await page.route(COVER_URL, route =>
     route.fulfill({ contentType: 'image/png', body: COVER_IMAGE_PNG })
   );
+}
+
+async function fulfill(route: Route, json: object, status = 200, delayMs = 0) {
+  if (delayMs > 0) {
+    await new Promise(resolve => setTimeout(resolve, delayMs));
+  }
+  try {
+    await route.fulfill({ status, json });
+  } catch (error) {
+    // A delayed response can outlive the test's page. Nothing is waiting for it then.
+    if (!route.request().frame().page().isClosed()) throw error;
+  }
 }

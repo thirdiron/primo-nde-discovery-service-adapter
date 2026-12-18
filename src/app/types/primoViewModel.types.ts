@@ -39,6 +39,9 @@ export interface StackLink {
   ariaLabel?: string;
   icon?: IconType; // Third Iron icons
   label?: string;
+  // Campus label prefix for Third Iron links, applied by the button component that renders them.
+  // Primo links have the prefix baked into `label` / `ariaLabel` instead.
+  labelPrefix?: string;
   mainButtonType?: ButtonType; // Third Iron button types
   showSecondaryButton?: boolean;
   source?: string; // quicklink, primoAvailability, thirdIron

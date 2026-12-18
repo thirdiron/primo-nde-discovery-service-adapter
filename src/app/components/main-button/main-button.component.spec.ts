@@ -200,6 +200,26 @@ describe('MainButtonComponent', () => {
     });
   });
 
+  it('should have expected button properties for the journal-level Problematic Journal notice', async () => {
+    componentRef.setInput('url', 'www.test.com');
+    componentRef.setInput('buttonType', ButtonType.ProblematicJournal);
+
+    fixture.autoDetectChanges();
+
+    buttonElement = fixture.nativeElement;
+
+    await fixture.whenStable();
+
+    validateButtonProps(buttonElement, {
+      mainAriaLabel: 'Problematic Journal',
+      mainButtonText: 'Problematic Journal',
+      mainColor: 'sys-primary',
+      mainIcon: IconType.ArticleAlert,
+      mainUrl: 'www.test.com',
+      mainButtonType: ButtonType.ProblematicJournal,
+    });
+  });
+
   it('should have expected button properties for Unpaywall direct to pdf', async () => {
     componentRef.setInput('url', 'www.test.com');
     componentRef.setInput('buttonType', ButtonType.UnpaywallDirectToPDF);
@@ -351,6 +371,29 @@ describe('MainButtonComponent', () => {
 
       customComponentRef.setInput('url', 'www.test.com');
       customComponentRef.setInput('buttonType', ButtonType.ProblematicJournalArticle);
+      customFixture.autoDetectChanges();
+      await customFixture.whenStable();
+
+      const customButtonElement = customFixture.nativeElement;
+      const buttonTextSpan = customButtonElement.querySelector('[data-testid="ti-button-text"]')!;
+      expect(buttonTextSpan.textContent).toContain('Custom Problematic Journal Notice');
+    });
+
+    it('should display the same custom text for the journal-level Problematic Journal button', async () => {
+      const customMockTranslationService = {
+        getTranslatedText$: (key: string, fallback: string) => {
+          const customTranslations: { [key: string]: string } = {
+            'LibKey.problematicJournalText': 'Custom Problematic Journal Notice',
+          };
+          return of(customTranslations[key] || fallback);
+        },
+      };
+      const testBed = await createTestModule(customMockTranslationService);
+      const customFixture = testBed.createComponent(MainButtonComponent);
+      const customComponentRef = customFixture.componentRef;
+
+      customComponentRef.setInput('url', 'www.test.com');
+      customComponentRef.setInput('buttonType', ButtonType.ProblematicJournal);
       customFixture.autoDetectChanges();
       await customFixture.whenStable();
 
@@ -573,6 +616,68 @@ describe('MainButtonComponent', () => {
         const buttonIcon = fixture.nativeElement.querySelector('[data-testid="ti-svg-icon"]')!;
         expect(buttonIcon.getAttribute('ng-reflect-name')).toBe(IconType.ArticleLink);
       }
+    });
+  });
+
+  describe('Campus label prefix', () => {
+    it('prefixes the visible text and aria-label', async () => {
+      componentRef.setInput('url', 'www.test.com');
+      componentRef.setInput('buttonType', ButtonType.DirectToPDF);
+      componentRef.setInput('labelPrefix', 'NTK:');
+      fixture.autoDetectChanges();
+      await fixture.whenStable();
+
+      const host = fixture.nativeElement as HTMLElement;
+      expect(host.querySelector('[data-testid="ti-button-text"]')?.textContent?.trim()).toBe(
+        'NTK: Download PDF'
+      );
+      expect(host.querySelector('button')?.getAttribute('aria-label')).toBe('NTK: Download PDF');
+    });
+
+    it('shows the plain translated text when the prefix is empty', async () => {
+      componentRef.setInput('url', 'www.test.com');
+      componentRef.setInput('buttonType', ButtonType.DirectToPDF);
+      fixture.autoDetectChanges();
+      await fixture.whenStable();
+
+      const host = fixture.nativeElement as HTMLElement;
+      expect(host.querySelector('[data-testid="ti-button-text"]')?.textContent?.trim()).toBe(
+        'Download PDF'
+      );
+      expect(host.querySelector('button')?.getAttribute('aria-label')).toBe('Download PDF');
+    });
+
+    it('prefixes the stacked button label and aria-label when stack is true', async () => {
+      componentRef.setInput('url', 'https://example.com');
+      componentRef.setInput('buttonType', ButtonType.ArticleLink);
+      componentRef.setInput('stack', true);
+      componentRef.setInput('labelPrefix', 'VSCHT:');
+      componentRef.setInput('link', {
+        entityType: EntityType.Article,
+        url: 'https://example.com',
+        label: '',
+        source: 'thirdIron',
+      } as any);
+      fixture.autoDetectChanges();
+      await fixture.whenStable();
+
+      const stacked = fixture.nativeElement.querySelector('stacked-button') as HTMLElement;
+      expect(stacked.querySelector('.quicklink-button-text')?.textContent?.trim()).toBe(
+        'VSCHT: Read Article'
+      );
+      expect(stacked.querySelector('button')?.getAttribute('aria-label')).toBe(
+        'VSCHT: Read Article'
+      );
+    });
+
+    it('renders no button when there is no text, even with a prefix', async () => {
+      componentRef.setInput('url', 'www.test.com');
+      componentRef.setInput('buttonType', ButtonType.None);
+      componentRef.setInput('labelPrefix', 'NTK:');
+      fixture.autoDetectChanges();
+      await fixture.whenStable();
+
+      expect(fixture.nativeElement.querySelector('button')).toBeNull();
     });
   });
 });

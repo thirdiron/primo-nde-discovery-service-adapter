@@ -1,4 +1,4 @@
-import { test as base, expect, type Locator } from '@playwright/test';
+import { test as base, expect } from '@playwright/test';
 import type { AddonConfig } from '../test-data/addon-configs';
 import { addonLocators } from './addon-locators';
 import { routeAddonConfig, type RouteOptions } from './route-addon-config';
@@ -20,17 +20,7 @@ export type AddonHarness = {
    * are record 0, so use this for the other records on a search results page.
    */
   record(index: number): ReturnType<typeof addonLocators>;
-  slot: Locator;
-  buttonLabels: Locator;
-  noStackContainer: Locator;
-  stackContainer: Locator;
-  stackMainButton: Locator;
-  stackMenuToggle: Locator;
-  stackMenuOptions: Locator;
-  browzineButtonWithStack: Locator;
-  primoOnlineAvailability: Locator;
-  stackQuickLinks: Locator;
-};
+} & ReturnType<typeof addonLocators>;
 
 type RecordUrlVar = 'E2E_RECORD_URL' | 'E2E_JOURNAL_RECORD_URL' | 'E2E_SEARCH_URL';
 
