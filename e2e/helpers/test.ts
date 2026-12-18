@@ -1,4 +1,4 @@
-import { test as base, expect } from '@playwright/test';
+import { test as base, expect, type Locator, type Page } from '@playwright/test';
 import type { AddonConfig } from '../test-data/addon-configs';
 import { addonLocators } from './addon-locators';
 import { routeAddonConfig, type RouteOptions } from './route-addon-config';
@@ -15,6 +15,12 @@ export type AddonHarness = {
   gotoJournalRecord(): Promise<void>;
   /** Open the search results page set in E2E_SEARCH_URL. */
   gotoSearch(): Promise<void>;
+  /**
+   * Clicks `locator`, waits for the new tab the click opens, and checks the tab's URL. Returns
+   * the tab. Call `mockApis()` first: it answers the fixtures' links with a blank page, so the
+   * tab loads nothing external.
+   */
+  expectNewTab(locator: Locator, url: string | RegExp): Promise<Page>;
   /**
    * The locators below for record `index` on the page, counting from 0. The top-level locators
    * are record 0, so use this for the other records on a search results page.
@@ -58,6 +64,11 @@ export const test = base.extend<{ addon: AddonHarness }>({
       },
       gotoSearch: async () => {
         await page.goto(recordUrl('E2E_SEARCH_URL'));
+      },
+      expectNewTab: async (locator, url) => {
+        const [tab] = await Promise.all([page.waitForEvent('popup'), locator.click()]);
+        await expect(tab, 'new tab URL').toHaveURL(url);
+        return tab;
       },
       record: index => addonLocators(page, index),
       ...addonLocators(page),

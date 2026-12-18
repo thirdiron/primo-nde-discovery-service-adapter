@@ -12,7 +12,23 @@ export const LABELS = {
   availableOnline: /Available Online/i,
 };
 
-/** Locators for the add-on's buttons inside `root`: the whole slot, or one row. */
+// Locators are grouped by where the element is on the page, one builder per area:
+//   buttonLocators(root)     the add-on's buttons, in the button slot or one campus row of it
+//   stackMenuLocators(page)  the open stack menu, in an overlay at the end of <body>
+//   primoLocators(record)    Primo's own elements in the record, which the add-on hides
+//   coverLocators(record)    the add-on's journal cover, in the cover slot
+// addonLocators() combines them into one flat set. Names start with their area (stack…,
+// primo…, cover…), and plural names can match several elements.
+
+/** Primo's PDF and HTML link icons. Only Primo's own direct links get them. */
+const PRIMO_LINK_ICONS = 'primo-pdf-icon, primo-html-icon';
+
+/** The add-on's CDK overlay container on document.body (tagged .ti-scope). */
+const stackMenuOverlay = (page: Page) => page.locator('.cdk-overlay-container.ti-scope');
+
+/**
+ * The add-on's buttons inside `root`: the whole button slot, or one campus row.
+ */
 function buttonLocators(root: Locator) {
   return {
     /** Labels of the individual (non-stacked) buttons, in display order. */
@@ -39,6 +55,56 @@ function buttonLocators(root: Locator) {
 }
 
 /**
+ * The open stack menu. It renders in an overlay at the end of <body>, outside every record, so
+ * these locators are page-level: there's only one menu open at a time.
+ */
+function stackMenuLocators(page: Page) {
+  return {
+    /** Options in the open stack menu. Click `stackMenuToggle` first. */
+    stackMenuOptions: stackMenuOverlay(page).getByRole('menuitem'),
+  };
+}
+
+/**
+ * Primo's own elements in `record`. The add-on hides them when it replaces what they show.
+ */
+function primoLocators(record: Locator) {
+  return {
+    /**
+     * Primo's availability block (nde-online-availability), outside the add-on's slot. While the
+     * add-on renders its own buttons it hides this block, so the record has no duplicate buttons.
+     */
+    primoOnlineAvailability: record.locator('nde-online-availability').first(),
+    /**
+     * Primo's record image (nde-record-image). The add-on hides it with display: none while it
+     * shows a journal cover in its place.
+     */
+    primoRecordImage: record.locator('nde-record-image').first(),
+  };
+}
+
+/**
+ * The add-on's journal cover in `record`, which renders in its own slot before Primo's image.
+ */
+function coverLocators(record: Locator) {
+  // Named after the add-on's position like the button slot, e.g.
+  // nde-record-image-before-from-remote-0, so match on the prefix.
+  const coverSlot = record
+    .locator('xpath=.//*[starts-with(local-name(), "nde-record-image-before")]')
+    .first();
+
+  return {
+    /** The slot the NDE shell gives the add-on just before Primo's record image. */
+    coverSlot,
+    /**
+     * The journal cover image. The add-on hides covers whose URL contains "default", so mock a
+     * journal with `coverImageUrl: COVER_URL` (test-data/journal.ts) to show one.
+     */
+    coverImage: coverSlot.locator('img.journal-cover-img'),
+  };
+}
+
+/**
  * Locators for the add-on's output on one record. `recordIndex` counts records in page order
  * from 0. A full-record page has one record; a search results page has one per result.
  */
@@ -55,42 +121,35 @@ export function addonLocators(page: Page, recordIndex = 0) {
 
   // One row per campus in a multi-campus view; a single-campus view has one row.
   const rows = slot.locator('.ti-no-stack-container, .ti-stack-options-container');
+  const stackContainer = slot.locator('.ti-stack-options-container');
 
   return {
+    // Button slot
     slot,
     ...buttonLocators(slot),
     /** Rendered for the no-stack view option. */
     noStackContainer: slot.locator('.ti-no-stack-container'),
     /** Rendered for the single-stack and stack-plus-browzine view options. */
-    stackContainer: slot.locator('.ti-stack-options-container'),
+    stackContainer,
     /** The rows of buttons, one per campus, in campus order. */
     rows,
     /** The button locators scoped to one row (0 = the first campus shown). */
     row: (index: number) => buttonLocators(rows.nth(index)),
-    /** Main (first) button of the stacked dropdown, in a single-campus stack view option. */
-    stackMainButton: slot.locator('.ti-stack-options-container .ti-dropdown-button'),
-    /**
-     * Options in the open stacked dropdown menu. The menu is rendered in the add-on's CDK overlay
-     * container on document.body (tagged .ti-scope), not inside the slot.
-     */
-    stackMenuOptions: page.locator('.cdk-overlay-container.ti-scope').getByRole('menuitem'),
 
-    /** Label of the BrowZine button shown beside the stack (stack-plus-browzine view option). */
-    browzineButtonWithStack: slot.locator(
-      '.ti-browzine-button-with-stack [data-testid="ti-button-text"]'
-    ),
-    primoOnlineAvailability: record.locator('nde-online-availability').first(),
+    // Stack menu overlay
+    ...stackMenuLocators(page),
     /**
      * Primo's direct links (Ex Libris Quick Links and Primo's Unpaywall links) copied into the
-     * stack, as main button or menu option. Their labels can match LibKey's ("Download PDF"), so
-     * they are found by the Primo PDF/HTML icon only they get. The icon doesn't tell the two
-     * sources apart.
+     * stack, as main button or menu option, so this spans the slot and the menu overlay. Their
+     * labels can match LibKey's ("Download PDF"), so they are found by the Primo PDF/HTML icon
+     * only they get. The icon doesn't tell the two sources apart.
      */
-    stackQuickLinks: slot
-      .locator('.ti-stack-options-container')
-      .locator('primo-pdf-icon, primo-html-icon')
-      .or(
-        page.locator('.cdk-overlay-container.ti-scope').locator('primo-pdf-icon, primo-html-icon')
-      ),
+    stackQuickLinks: stackContainer
+      .locator(PRIMO_LINK_ICONS)
+      .or(stackMenuOverlay(page).locator(PRIMO_LINK_ICONS)),
+
+    // Primo's own elements, and the cover slot
+    ...primoLocators(record),
+    ...coverLocators(record),
   };
 }
