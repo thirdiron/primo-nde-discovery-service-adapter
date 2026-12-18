@@ -70,6 +70,20 @@ const journalData: JournalData[] = [
   },
 ];
 
+// Shaped like the production response for American Journal of Case Reports (CMS journal 42999).
+const problematicJournalNoticeUrl = 'https://libkey.io/libraries/222/journals/42999';
+const flaggedJournal: JournalData = {
+  id: 42999,
+  type: 'journals',
+  title: 'American Journal of Case Reports',
+  issn: '19415923',
+  sjrValue: 0.276,
+  coverImageUrl: 'https://s3.amazonaws.com/thirdiron-assets/images/covers/1941-5923.png',
+  browzineEnabled: true,
+  browzineWebLink: 'https://browzine.com/libraries/222/journals/42999',
+  problematicJournalNoticeUrl,
+};
+
 const articleData: ArticleData = {
   id: 55134408,
   type: 'articles',
@@ -237,6 +251,24 @@ describe('ButtonInfoService', () => {
 
       // Finally, we can assert that no other requests were made.
       httpTesting.verify();
+    });
+
+    it('looks a journal up by both its print ISSN and eISSN, so a journal flagged under either shows its notice', async () => {
+      const entity: SearchEntity = {
+        pnx: {
+          addata: { issn: ['0028-4793'], eissn: ['1533-4406'] },
+          display: { title: ['a test journal title'], type: ['journal'] },
+        },
+      };
+
+      const result = firstValueFrom(service.getDisplayInfo(entity));
+      httpTesting
+        .expectOne(`${baseUrl}/search?issns=00284793%2C15334406&access_token=${authToken}`)
+        .flush({ data: [{ ...flaggedJournal, issn: '15334406' }] });
+
+      const displayInfo = await result;
+      expect(displayInfo.mainButtonType).toBe(ButtonType.ProblematicJournal);
+      expect(displayInfo.mainUrl).toBe(problematicJournalNoticeUrl);
     });
 
     it('routes Third Iron API article 404 responses through Unpaywall fallback and resolves display info', async () => {
@@ -703,6 +735,29 @@ describe('ButtonInfoService', () => {
         expect(campus2Result.displayInfo).toEqual(defaultJournalInfo);
       });
 
+      it('shows the problematic journal notice per campus, for the campuses whose library flags it', async () => {
+        await useMultiCampusConfig();
+        const result = firstValueFrom(
+          service.getCampusDisplayInfo(journalSearchEntity).pipe(last())
+        );
+
+        // Campus 2's library has no Problematic Publishers subscription, so its response has no notice.
+        httpTesting.expectOne(journalPath).flush({ data: [flaggedJournal] });
+        httpTesting.expectOne(campus2JournalPath).flush({
+          data: [{ ...flaggedJournal, problematicJournalNoticeUrl: undefined }],
+        });
+
+        const results = await result;
+        expect(summarize(results)).toEqual([
+          [1, ButtonType.ProblematicJournal],
+          [2, ButtonType.None],
+        ]);
+        expect(results.map(({ displayInfo }) => displayInfo.showBrowzineButton)).toEqual([
+          true,
+          true,
+        ]);
+      });
+
       it('gives every campus that falls back to Unpaywall the result of one Unpaywall request', async () => {
         await useMultiCampusConfig();
         const getUnpaywallUrls = stubUnpaywallClient();
@@ -728,6 +783,104 @@ describe('ButtonInfoService', () => {
   });
 
   describe('#displayWaterfall', () => {
+    describe('for the Problematic Journal notice, with a Journal response', () => {
+      const journalSearchResult = (journals: JournalData[]): ApiResult => ({
+        body: { data: journals },
+        ok: true,
+        status: 200,
+        url: 'third-iron.com',
+      });
+      const notFlagged: JournalData = { ...journalData[0] };
+      const flaggedWithoutBrowzine: JournalData = {
+        ...flaggedJournal,
+        browzineEnabled: false,
+        browzineWebLink: undefined,
+      };
+      const waterfallWithProblematicJournalEnabled = async (enabled: boolean) => {
+        const testBed = await createTestModule({
+          ...MOCK_MODULE_PARAMETERS,
+          problematicJournalEnabled: enabled,
+        });
+        return testBed.inject(ButtonInfoService);
+      };
+
+      it('makes the notice the main button and keeps the BrowZine journal link', () => {
+        const { displayInfo } = service.displayWaterfall(
+          journalSearchResult([flaggedJournal]),
+          EntityType.Journal
+        );
+
+        validateButton(displayInfo, {
+          entityType: EntityType.Journal,
+          mainButtonType: ButtonType.ProblematicJournal,
+          mainUrl: problematicJournalNoticeUrl,
+          showBrowzineButton: true,
+          browzineUrl: 'https://browzine.com/libraries/222/journals/42999',
+        });
+        expect(displayInfo.showSecondaryButton).toBeFalse();
+      });
+
+      it('shows the notice on its own for a flagged journal that is not BrowZine-enabled', () => {
+        const { displayInfo } = service.displayWaterfall(
+          journalSearchResult([flaggedWithoutBrowzine]),
+          EntityType.Journal
+        );
+
+        expect(displayInfo).toEqual({
+          ...DEFAULT_DISPLAY_WATERFALL_RESPONSE,
+          entityType: EntityType.Journal,
+          mainButtonType: ButtonType.ProblematicJournal,
+          mainUrl: problematicJournalNoticeUrl,
+        });
+      });
+
+      it('shows the notice from any journal in the response, and BrowZine from the enabled one', () => {
+        const { displayInfo } = service.displayWaterfall(
+          journalSearchResult([notFlagged, flaggedWithoutBrowzine]),
+          EntityType.Journal
+        );
+
+        expect(displayInfo.mainButtonType).toBe(ButtonType.ProblematicJournal);
+        expect(displayInfo.mainUrl).toBe(problematicJournalNoticeUrl);
+        expect(displayInfo.showBrowzineButton).toBeTrue();
+        expect(displayInfo.browzineUrl).toBe(notFlagged.browzineWebLink);
+      });
+
+      it('shows no notice for a journal that is not flagged', () => {
+        const { displayInfo } = service.displayWaterfall(
+          journalSearchResult([notFlagged]),
+          EntityType.Journal
+        );
+
+        expect(displayInfo.mainButtonType).toBe(ButtonType.None);
+        expect(displayInfo.mainUrl).toBe('');
+      });
+
+      it('shows no notice when problematicJournalEnabled is false, and keeps the BrowZine link', async () => {
+        const testService = await waterfallWithProblematicJournalEnabled(false);
+
+        const { displayInfo } = testService.displayWaterfall(
+          journalSearchResult([flaggedJournal]),
+          EntityType.Journal
+        );
+
+        expect(displayInfo.mainButtonType).toBe(ButtonType.None);
+        expect(displayInfo.mainUrl).toBe('');
+        expect(displayInfo.showBrowzineButton).toBeTrue();
+      });
+
+      it('shows nothing for a flagged journal without BrowZine when problematicJournalEnabled is false', async () => {
+        const testService = await waterfallWithProblematicJournalEnabled(false);
+
+        const { displayInfo } = testService.displayWaterfall(
+          journalSearchResult([flaggedWithoutBrowzine]),
+          EntityType.Journal
+        );
+
+        expect(displayInfo).toEqual(DEFAULT_DISPLAY_WATERFALL_RESPONSE);
+      });
+    });
+
     describe('for Browzine (TOC) button', () => {
       it('should show Browzine button for Journal when browzineWebLink, browzineEnabled and user config setting are true', () => {
         const mockedJournalData: JournalData = {
@@ -2255,6 +2408,113 @@ describe('ButtonInfoService', () => {
 
       expect(getAvailabilityLink(articleResult)).toBeUndefined();
       expect(getAvailabilityLink(journalResult)).toBeDefined();
+    });
+  });
+
+  describe('campus label prefix', () => {
+    const prefixDisplayInfo: DisplayWaterfallResponse = {
+      entityType: EntityType.Article,
+      mainButtonType: ButtonType.DirectToPDF,
+      mainUrl: 'https://example.com/pdf',
+      secondaryUrl: 'https://example.com/article',
+      showSecondaryButton: true,
+      showBrowzineButton: true,
+      browzineUrl: 'https://example.com/browzine',
+    };
+
+    const prefixViewModel: any = {
+      onlineLinks: [
+        { type: 'PDF', url: 'https://primo.example/pdf', ariaLabel: 'Get PDF for this record' },
+        { type: 'HTML', url: 'https://primo.example/html' },
+      ],
+      consolidatedCoverage: '',
+      ariaLabel: '',
+    };
+
+    const createPrefixService = async () => {
+      const testBed = await createTestModule({
+        ...MOCK_MODULE_PARAMETERS,
+        viewOption: 'single-stack',
+        showLinkResolverLink: true,
+      });
+      return testBed.inject(ButtonInfoService);
+    };
+
+    it('prefixes Primo link labels and aria-labels and leaves Third Iron labels to the button components', async () => {
+      const testService = await createPrefixService();
+
+      const result = testService.buildCombinedLinks(
+        prefixDisplayInfo,
+        prefixViewModel,
+        DEFAULT_PRIMO_LINK_LABELS,
+        createAvailabilityHost(),
+        'NTK:'
+      );
+
+      const thirdIronLinks = result.filter(link => link.source === 'thirdIron');
+      expect(thirdIronLinks).toHaveSize(3); // main, secondary, BrowZine
+      thirdIronLinks.forEach(link => {
+        expect(link.labelPrefix).toBe('NTK:');
+        expect(link.label ?? '').not.toContain('NTK:');
+      });
+
+      const primoLinks = result.filter(link => link.source !== 'thirdIron');
+      expect(primoLinks.map(link => [link.label, link.ariaLabel])).toEqual([
+        ['NTK: Get PDF', 'NTK: Get PDF for this record'],
+        // No Primo aria-label: stays empty so stacked-button falls back to the prefixed label.
+        ['NTK: Read Online', ''],
+        ['NTK: Other online options', 'NTK: Other online options'],
+      ]);
+      primoLinks.forEach(link => expect(link.labelPrefix).toBeUndefined());
+    });
+
+    it('keeps the Primo availability link action after prefixing', async () => {
+      const testService = await createPrefixService();
+      const host = createAvailabilityHost();
+
+      const result = testService.buildPrimoLinks(
+        { onlineLinks: [], consolidatedCoverage: '', ariaLabel: '' },
+        DEFAULT_PRIMO_LINK_LABELS,
+        EntityType.Article,
+        host,
+        'VSCHT:'
+      );
+      expect(result[0].label).toBe('VSCHT: Available Online');
+      result[0].action!();
+
+      expect(host.onAvailabilityClicked).toHaveBeenCalledTimes(1);
+    });
+
+    it('trims the prefix', async () => {
+      const testService = await createPrefixService();
+
+      const result = testService.buildCombinedLinks(
+        prefixDisplayInfo,
+        prefixViewModel,
+        DEFAULT_PRIMO_LINK_LABELS,
+        null,
+        '  NTK:  '
+      );
+
+      expect(result[0].labelPrefix).toBe('NTK:');
+      expect(result.find(link => link.entityType === 'PDF')?.label).toBe('NTK: Get PDF');
+    });
+
+    it('returns the same links as before when the prefix is empty or blank', async () => {
+      const testService = await createPrefixService();
+      const build = (prefix?: string) =>
+        testService.buildCombinedLinks(
+          prefixDisplayInfo,
+          prefixViewModel,
+          DEFAULT_PRIMO_LINK_LABELS,
+          null,
+          prefix
+        );
+
+      const unprefixed = build();
+      expect(build('')).toEqual(unprefixed);
+      expect(build('   ')).toEqual(unprefixed);
+      unprefixed.forEach(link => expect(link.labelPrefix).toBeUndefined());
     });
   });
 });

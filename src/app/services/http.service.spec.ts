@@ -351,4 +351,44 @@ describe('HttpService', () => {
       });
     });
   });
+
+  describe('getProblematicJournalNoticeUrl', () => {
+    const noticeUrl = 'https://libkey.io/libraries/222/journals/42999';
+    const searchResponse = (data: unknown) => ({ ...responseMeta, body: { data } }) as any;
+
+    it('returns the notice URL of a flagged journal', () => {
+      const response = searchResponse([
+        {
+          id: 42999,
+          issn: '19415923',
+          browzineEnabled: true,
+          problematicJournalNoticeUrl: noticeUrl,
+        },
+      ]);
+      expect(service.getProblematicJournalNoticeUrl(response)).toBe(noticeUrl);
+    });
+
+    it('finds a flagged journal that is not BrowZine-enabled, which getData drops', () => {
+      const response = searchResponse([
+        { id: 1, issn: '00284793', browzineEnabled: true },
+        {
+          id: 42999,
+          issn: '19415923',
+          browzineEnabled: false,
+          problematicJournalNoticeUrl: noticeUrl,
+        },
+      ]);
+      expect(service.getProblematicJournalNoticeUrl(response)).toBe(noticeUrl);
+    });
+
+    it('returns an empty string when no journal is flagged', () => {
+      const response = searchResponse([{ id: 1, issn: '00284793', browzineEnabled: true }]);
+      expect(service.getProblematicJournalNoticeUrl(response)).toBe('');
+    });
+
+    it('returns an empty string for an article response', () => {
+      const response = searchResponse({ id: 1, doi: '10.1/a' });
+      expect(service.getProblematicJournalNoticeUrl(response)).toBe('');
+    });
+  });
 });

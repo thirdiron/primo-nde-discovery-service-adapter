@@ -15,6 +15,7 @@ import { ViewOptionType } from '../shared/view-option.enum';
 import { DEFAULT_DISPLAY_WATERFALL_RESPONSE } from '../shared/displayWaterfall.constants';
 import { DebugLogService } from './debug-log.service';
 import { CampusConfig, CampusDisplayInfo } from '../types/campusConfig.types';
+import { applyLabelPrefix } from '../shared/label-prefix';
 
 export type PrimoLinkTextBundle = {
   htmlText: string;
@@ -183,7 +184,7 @@ export class ButtonInfoService {
         );
       }
       if (entityType === EntityType.Journal) {
-        const issn = this.searchEntityService.getIssn(entity);
+        const issn = this.searchEntityService.getIssns(entity);
         this.debugLog.debug('ButtonInfo.getDisplayInfo.journal', {
           issn,
           campus: campus?.index ?? null,
@@ -239,6 +240,8 @@ export class ButtonInfoService {
   ): { response: ApiResult; displayInfo: DisplayWaterfallResponse } {
     const data = this.httpService.getData(response);
     const journal = this.httpService.getIncludedJournal(response);
+    const problematicJournalNoticeUrl =
+      type === EntityType.Journal ? this.httpService.getProblematicJournalNoticeUrl(response) : '';
     const defaultReturn = {
       response,
       displayInfo: DEFAULT_DISPLAY_WATERFALL_RESPONSE,
@@ -256,6 +259,19 @@ export class ButtonInfoService {
     // If our response object data isn't an Article and isn't a Journal,
     // we can't proceed, so return the default empty button info
     if (!this.httpService.isArticle(data) && !this.httpService.isJournal(data)) {
+      // getData keeps only BrowZine-enabled journals, so a problematic journal without BrowZine
+      // lands here. Its notice still shows, on its own: there just isn't a BrowZine link to go with it.
+      if (problematicJournalNoticeUrl && this.configService.showProblematicJournal()) {
+        return {
+          response,
+          displayInfo: {
+            ...DEFAULT_DISPLAY_WATERFALL_RESPONSE,
+            entityType: type,
+            mainButtonType: ButtonType.ProblematicJournal,
+            mainUrl: problematicJournalNoticeUrl,
+          },
+        };
+      }
       this.debugLog.debug('ButtonInfo.displayWaterfall.defaultReturn.invalidData', {
         entityType: type,
         status: (response as any)?.status ?? null,
@@ -303,6 +319,14 @@ export class ButtonInfoService {
     ) {
       buttonType = ButtonType.ProblematicJournalArticle;
       linkUrl = problematicJournalArticleNoticeUrl;
+    } else if (
+      problematicJournalNoticeUrl &&
+      type === EntityType.Journal &&
+      this.configService.showProblematicJournal()
+    ) {
+      // Journal records: the notice is the main button; the BrowZine journal link still shows after it.
+      buttonType = ButtonType.ProblematicJournal;
+      linkUrl = problematicJournalNoticeUrl;
     }
 
     // DirectToPDF
@@ -410,17 +434,20 @@ export class ButtonInfoService {
   // entityType is the type of the host record (article/journal). It is needed so the link
   // resolver (Primo availability) link can be shown/hidden per entity type even when there is no
   // Third Iron display info to carry the entity type (the NoStack/Primo-only path).
+  // labelPrefix is the campus label prefix (multi-campus mode only; '' otherwise).
   buildPrimoLinks = (
     viewModel: PrimoViewModel,
     labels: PrimoLinkTextBundle = DEFAULT_PRIMO_LINK_LABELS,
     entityType: EntityType = EntityType.Unknown,
-    availabilityHost: PrimoAvailabilityHost | null = null
+    availabilityHost: PrimoAvailabilityHost | null = null,
+    labelPrefix: string = ''
   ): StackLink[] => {
     return this.buildStackOptions(
       { ...DEFAULT_DISPLAY_WATERFALL_RESPONSE, entityType },
       viewModel,
       labels,
-      availabilityHost
+      availabilityHost,
+      labelPrefix
     );
   };
 
@@ -429,9 +456,10 @@ export class ButtonInfoService {
     displayInfo: DisplayWaterfallResponse,
     viewModel: PrimoViewModel,
     labels: PrimoLinkTextBundle = DEFAULT_PRIMO_LINK_LABELS,
-    availabilityHost: PrimoAvailabilityHost | null = null
+    availabilityHost: PrimoAvailabilityHost | null = null,
+    labelPrefix: string = ''
   ): StackLink[] => {
-    return this.buildStackOptions(displayInfo, viewModel, labels, availabilityHost);
+    return this.buildStackOptions(displayInfo, viewModel, labels, availabilityHost, labelPrefix);
   };
 
   /*
@@ -443,13 +471,17 @@ export class ButtonInfoService {
    * @param labels - Translated text bundle for Primo labels
    * @param availabilityHost - Primo's `nde-online-availability` component, which handles the
    *   availability link click
+   * @param labelPrefix - Campus label prefix (multi-campus mode only; '' otherwise). Primo links get
+   *   it in their label and aria-label; Third Iron links carry it as `labelPrefix` for the button
+   *   component that renders them.
    * @returns an array of StackLink objects
    */
   buildStackOptions(
     displayInfo: DisplayWaterfallResponse,
     viewModel: PrimoViewModel,
     labels: PrimoLinkTextBundle = DEFAULT_PRIMO_LINK_LABELS,
-    availabilityHost: PrimoAvailabilityHost | null = null
+    availabilityHost: PrimoAvailabilityHost | null = null,
+    labelPrefix: string = ''
   ): StackLink[] {
     this.debugLog.debug('ButtonInfo.buildStackOptions.start', {
       viewOption: this.configService.getViewOption(),
@@ -466,6 +498,7 @@ export class ButtonInfoService {
       primoOnlineLinks: viewModel?.onlineLinks,
       primoOnlineAvailability: availabilityHost?.onlineAvailability ?? null,
       hasAvailabilityClickHandler: typeof availabilityHost?.onAvailabilityClicked === 'function',
+      labelPrefix,
     });
 
     const links: StackLink[] = [];
@@ -525,7 +558,26 @@ export class ButtonInfoService {
       links.push(availabilityLink);
     }
 
-    return links;
+    return this.applyCampusPrefix(links, labelPrefix);
+  }
+
+  // Third Iron links keep their label empty (the button component translates it), so they carry
+  // the prefix for that component to apply. Primo links always render through `stacked-dropdown`
+  // (in every view option), whose `stacked-button` and dropdown menu-item wrapper read `label` /
+  // `ariaLabel` directly, so those are prefixed here.
+  private applyCampusPrefix(links: StackLink[], labelPrefix: string): StackLink[] {
+    const prefix = labelPrefix.trim();
+    if (!prefix) return links;
+
+    return links.map(link =>
+      link.source === 'thirdIron'
+        ? { ...link, labelPrefix: prefix }
+        : {
+            ...link,
+            label: applyLabelPrefix(prefix, link.label),
+            ariaLabel: applyLabelPrefix(prefix, link.ariaLabel),
+          }
+    );
   }
 
   // Resolve whether the link resolver (direct) link should be shown for the given entity type.
@@ -774,6 +826,7 @@ export class ButtonInfoService {
       case ButtonType.Retraction:
       case ButtonType.ExpressionOfConcern:
       case ButtonType.ProblematicJournalArticle:
+      case ButtonType.ProblematicJournal:
         isAlertType = true;
         break;
     }

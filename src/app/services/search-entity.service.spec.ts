@@ -10,10 +10,12 @@ describe('SearchEntityService', () => {
   const makeEntity = ({
     type,
     issn,
+    eissn,
     doi,
   }: {
     type: string;
     issn?: string[];
+    eissn?: string[];
     doi?: string[];
   }): SearchEntity =>
     ({
@@ -23,6 +25,7 @@ describe('SearchEntityService', () => {
         },
         addata: {
           issn,
+          eissn,
           doi,
         },
       },
@@ -153,6 +156,44 @@ describe('SearchEntityService', () => {
     it('returns Unknown for an article with neither DOI nor ISSN', () => {
       const entity = makeEntity({ type: 'article' });
       expect(service.getEntityType(entity)).toBe(EntityType.Unknown);
+    });
+  });
+
+  describe('getIssns', () => {
+    // Commas are URL-encoded, as getIssn already does for several print ISSNs.
+    const decoded = (entity: SearchEntity) => decodeURIComponent(service.getIssns(entity));
+
+    it('returns the print ISSN without its hyphen', () => {
+      const entity = makeEntity({ type: 'journal', issn: ['1941-5923'] });
+      expect(service.getIssns(entity)).toBe('19415923');
+    });
+
+    it('returns the print ISSN and the eISSN, print first', () => {
+      const entity = makeEntity({ type: 'journal', issn: ['1941-5923'], eissn: ['1941-5924'] });
+      expect(decoded(entity)).toBe('19415923,19415924');
+    });
+
+    it('returns the eISSN when the record has no print ISSN', () => {
+      const entity = makeEntity({ type: 'journal', eissn: ['1941-5924'] });
+      expect(service.getIssns(entity)).toBe('19415924');
+    });
+
+    it('keeps only ####-#### values when there are several, as getIssn does', () => {
+      const entity = makeEntity({
+        type: 'journal',
+        issn: ['1941-5923', 'not an issn', '0028-4793'],
+        eissn: ['1533-4406', '15334407 (online)'],
+      });
+      expect(decoded(entity)).toBe('19415923,00284793,15334406');
+    });
+
+    it('lists an ISSN that is both the print ISSN and the eISSN once', () => {
+      const entity = makeEntity({ type: 'journal', issn: ['1941-5923'], eissn: ['1941-5923'] });
+      expect(service.getIssns(entity)).toBe('19415923');
+    });
+
+    it('returns an empty string when the record has neither', () => {
+      expect(service.getIssns(makeEntity({ type: 'journal' }))).toBe('');
     });
   });
 });

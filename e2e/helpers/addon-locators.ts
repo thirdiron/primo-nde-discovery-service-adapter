@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 
 // Button labels can be renamed per view in Alma (one sandbox view shows "View Article" where
 // the add-on default is "Read Article"), so patterns accept the known variants.
@@ -11,6 +11,32 @@ export const LABELS = {
   otherOptions: /Other online options/i,
   availableOnline: /Available Online/i,
 };
+
+/** Locators for the add-on's buttons inside `root`: the whole slot, or one row. */
+function buttonLocators(root: Locator) {
+  return {
+    /** Labels of the individual (non-stacked) buttons, in display order. */
+    buttonLabels: root.locator('[data-testid="ti-button-text"]'),
+    /**
+     * The main (always visible) button of each stack. Every stack view row has one, and so does a
+     * no-stack row whose Primo links render as a stack.
+     */
+    stackMainButtons: root.locator('.ti-dropdown-button'),
+    /**
+     * Arrow that opens a stack's menu of further links. Click it before reading `stackMenuOptions`.
+     * In a multi-campus view each campus's toggle name starts with its prefix, so this matches
+     * on part of the name.
+     */
+    stackMenuToggle: root.getByRole('button', { name: 'Open additional links menu' }),
+    /**
+     * Standalone BrowZine buttons: the no-stack button and the one beside the stack in
+     * Stack + BrowZine. BrowZine links inside a stack aren't included.
+     */
+    browzineButtons: root.locator(
+      'custom-browzine-button.ti-single-button, custom-browzine-button.ti-browzine-button-with-stack'
+    ),
+  };
+}
 
 /**
  * Locators for the add-on's output on one record. `recordIndex` counts records in page order
@@ -27,18 +53,22 @@ export function addonLocators(page: Page, recordIndex = 0) {
     .locator('xpath=.//*[starts-with(local-name(), "nde-online-availability-before")]')
     .first();
 
+  // One row per campus in a multi-campus view; a single-campus view has one row.
+  const rows = slot.locator('.ti-no-stack-container, .ti-stack-options-container');
+
   return {
     slot,
-    /** Labels of the individual (non-stacked) buttons, in display order. */
-    buttonLabels: slot.locator('[data-testid="ti-button-text"]'),
+    ...buttonLocators(slot),
     /** Rendered for the no-stack view option. */
     noStackContainer: slot.locator('.ti-no-stack-container'),
     /** Rendered for the single-stack and stack-plus-browzine view options. */
     stackContainer: slot.locator('.ti-stack-options-container'),
-    /** Main (first) button of the stacked dropdown. */
+    /** The rows of buttons, one per campus, in campus order. */
+    rows,
+    /** The button locators scoped to one row (0 = the first campus shown). */
+    row: (index: number) => buttonLocators(rows.nth(index)),
+    /** Main (first) button of the stacked dropdown, in a single-campus stack view option. */
     stackMainButton: slot.locator('.ti-stack-options-container .ti-dropdown-button'),
-    /** Arrow that opens the stacked dropdown menu. */
-    stackMenuToggle: slot.getByRole('button', { name: 'Open additional links menu' }),
     /**
      * Options in the open stacked dropdown menu. The menu is rendered in the add-on's CDK overlay
      * container on document.body (tagged .ti-scope), not inside the slot.
