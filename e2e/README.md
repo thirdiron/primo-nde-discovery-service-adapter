@@ -57,9 +57,11 @@ e2e/
     journal.ts              Third Iron journal data, journalResponse(), COVER_URL
   helpers/
     test.ts                 `test` with the `addon` fixture; import test/expect from here
-    addon-locators.ts       Locators for the add-on's output (buttons, stacks, rows) and LABELS patterns
+    addon-locators.ts       Locators for the add-on's output (buttons, stacks, rows, cover), Primo's own
+                            elements, and LABELS patterns
     route-addon-config.ts   Swaps the config in Primo's response
-    third-iron-api.ts       Third Iron and Unpaywall API mocks, per library when needed
+    third-iron-api.ts       Third Iron and Unpaywall API mocks, per library when needed, and blank
+                            pages for the fixtures' links
   tests/
     full-regression/        Mirrors the Qase PRIMONDE suite tree (Full Regression > Option 1 > ...),
       option-1/             one lowercase kebab-case folder per suite
@@ -73,6 +75,8 @@ e2e/
             article-record.spec.ts   viewOption "stack-plus-browzine"
           link-resolver-and-quick-links/
             link-resolver-and-quick-links.spec.ts   Alma link resolver link, suppressed Quick Links
+      clicks-and-navigation/         Automation ReOrg > Clicks and navigation
+        clicks-and-navigation.spec.ts   NAV-01: Download PDF opens the PDF in a new tab
       multi-campus/
         multi-campus.spec.ts   One row per campus in config order, prefixes, config fallbacks, max-wait (MC-01 to MC-11)
       primo-host-integration/        Automation ReOrg > Primo host integration
@@ -92,6 +96,7 @@ From largest to smallest, a test reaches the add-on's buttons through page → r
 - **Record:** one item on the page, in a Primo `nde-search-result-item-container` element. Records count from 0 in page order. The top-level `addon.*` locators are record 0, and `addon.record(i)` gives the same locators for record `i`.
 - **Slot:** the element where the NDE shell puts the add-on's output for one record, `nde-online-availability-before-from-remote-0` (the number is the add-on's position). Every record has one, even when the add-on renders nothing into it. `addon.slot` is record 0's slot.
 - **View option:** the `viewOption` config value that picks the button layout: `no-stack`, `single-stack` or `stack-plus-browzine`. No Stack renders `noStackContainer`, and the two stack options render `stackContainer`.
+- **Cover slot:** the second element the NDE shell gives the add-on in each record, `nde-record-image-before-from-remote-0`, just before Primo's record image (`nde-record-image`). The add-on shows the journal cover there and hides Primo's image.
 - **Stack:** the dropdown layout. It has a main button, a menu toggle (the arrow), and menu options. The menu opens in an overlay on `document.body`, outside the slot, so `stackMenuOptions` is found on the page rather than in a record.
 - **Primo links:** Primo's own links, which the add-on can copy into its stack: Primo's availability button ("Available Online" or "Other online options", which leads to the Alma link resolver), Ex Libris Quick Links and Primo's Unpaywall links. They come from Primo's `nde-online-availability` element, which `addon.primoOnlineAvailability` finds.
 - **Config swap:** `useConfig()` replacing the Alma config with a fixture from `test-data/addon-configs.ts`. The **swap guard** fails a passing test if the swap never happened.
@@ -102,28 +107,40 @@ From largest to smallest, a test reaches the add-on's buttons through page → r
 
 Import `test` and `expect` from `helpers/test`. The `addon` fixture gives each test:
 
-- `addon.mockApis({ article?, articlesByDoi?, articlesByLibrary?, journal? })` mocks the APIs. Call it before `gotoRecord()`. `article` is served for every library and DOI, and `journal` for every journal search (use `journalResponse()`). `articlesByDoi` overrides `article` for particular DOIs, for pages with several records such as search results. `articlesByLibrary` sets the response for particular library IDs, for multi-campus views, where each campus looks the record up against its own library. Each entry can set `json`, `status` and `delayMs`; an entry's `json` takes precedence over `articlesByDoi`.
+- `addon.mockApis({ article?, articlesByDoi?, articlesByLibrary?, journal? })` mocks the APIs, and answers the fixtures' links (on `e2e.example.org` and `browzine.com`) with a blank page. Call it before `gotoRecord()`. `article` is served for every library and DOI, and `journal` for every journal search (use `journalResponse()`). `articlesByDoi` overrides `article` for particular DOIs, for pages with several records such as search results. `articlesByLibrary` sets the response for particular library IDs, for multi-campus views, where each campus looks the record up against its own library. Each entry can set `json`, `status` and `delayMs`; an entry's `json` takes precedence over `articlesByDoi`.
 - `addon.useConfig(config, { addonUrl? })` swaps the config. Call it before `gotoRecord()`.
 - `addon.gotoRecord()` opens `E2E_RECORD_URL`; `addon.gotoJournalRecord()` opens `E2E_JOURNAL_RECORD_URL`; `addon.gotoSearch()` opens `E2E_SEARCH_URL`.
-- Locators, all within the first record's slot unless noted:
-  - `addon.slot`, `addon.noStackContainer`, `addon.stackContainer`
-  - `addon.buttonLabels`: labels of the individual (non-stacked) buttons
-  - `addon.stackMainButton`: the main button of the stack, in a single-campus stack view option
-  - `addon.stackMainButtons`: the visible main button of each stack, including a no-stack row's stack of Primo links
-  - `addon.stackMenuToggle`: the arrow that opens a stack's menu
-  - `addon.stackMenuOptions`: items in the open stack menu. The menu renders in an overlay at the end of `<body>`, outside the slot.
-  - `addon.stackQuickLinks`: Primo's own direct links (Quick Links, Primo's Unpaywall links) copied into the stack or its menu
-  - `addon.browzineButtons`: standalone BrowZine buttons (no-stack, and beside the stack in Stack + BrowZine), not BrowZine links inside a stack
-  - `addon.browzineButtonWithStack`: the label of the BrowZine button beside the stack
-  - `addon.primoOnlineAvailability`: Primo's native `nde-online-availability` element, outside the slot
-  - `addon.rows`: the rows of buttons, one per campus in a multi-campus view
-  - `addon.row(i)`: `buttonLabels`, `stackMainButtons`, `stackMenuToggle` and `browzineButtons` scoped to one row
+- `addon.expectNewTab(locator, url)` clicks `locator`, waits for the new tab the click opens, and checks its URL. It returns the tab. The add-on opens external links with `window.open(url, '_blank')`, so use this for any click test. Call `mockApis()` first, so the tab loads a blank page instead of a real PDF, article or BrowZine page.
+- Locators, all for the first record unless noted, grouped by where the element is on the page. Names start with their area, and plural names can match several elements.
+  - The add-on's button slot:
+    - `addon.slot`, `addon.noStackContainer`, `addon.stackContainer`
+    - `addon.buttonLabels`: labels of the individual (non-stacked) buttons
+    - `addon.stackMainButtons`: the visible main button of each stack, including a no-stack row's stack of Primo links
+    - `addon.stackMenuToggle`: the arrow that opens a stack's menu
+    - `addon.browzineButtons`: standalone BrowZine buttons (no-stack, and beside the stack in Stack + BrowZine), not BrowZine links inside a stack
+    - `addon.rows`: the rows of buttons, one per campus in a multi-campus view
+    - `addon.row(i)`: `buttonLabels`, `stackMainButtons`, `stackMenuToggle` and `browzineButtons` scoped to one row
+  - The stack menu, which renders in an overlay at the end of `<body>`, outside every record:
+    - `addon.stackMenuOptions`: items in the open stack menu
+    - `addon.stackQuickLinks`: Primo's own direct links (Quick Links, Primo's Unpaywall links) copied into the stack or its menu
+  - Primo's own elements in the record, outside the add-on's slots:
+    - `addon.primoOnlineAvailability`: Primo's `nde-online-availability` element, which the add-on hides while it renders its buttons
+    - `addon.primoRecordImage`: Primo's `nde-record-image`, which the add-on hides while it shows a journal cover
+  - The cover slot:
+    - `addon.coverSlot`: the slot itself
+    - `addon.coverImage`: the journal cover the add-on shows
 - On a search results page, `addon.record(i)` gives all of the locators above for record `i`, counting from 0, so `addon.record(1).buttonLabels` are the second result's buttons. The top-level locators are record 0.
 
 For example, a campus whose article lookup is slower than the add-on's 8 s max-wait:
 
 ```ts
 await addon.mockApis({ articlesByLibrary: { '333': { delayMs: 10_000 } } });
+```
+
+Or a click that opens the PDF in a new tab:
+
+```ts
+await addon.expectNewTab(addon.buttonLabels.filter({ hasText: LABELS.pdf }), ARTICLE.fullTextFile);
 ```
 
 ```ts
@@ -147,7 +164,8 @@ Guidelines:
 - **Multi-campus configs:** build them from `campusKeys(1)`, `campusKeys(2)` and `campusKeys(3)`, which give each campus's library ID, API key and label prefix keys. Pass a campus as the second argument to put it in another slot, e.g. `campusKeys(1, CAMPUSES[1])`. `CAMPUSES` holds the same values for assertions and for `articlesByLibrary`. These tests need an add-on build with multi-campus rows, so point `E2E_RECORD_URL` at a view that loads one.
 - **Article data:** use `articleResponse({ ... })`. For example, `retractionNoticeUrl`, `expressionOfConcernNoticeUrl`, `problematicJournalArticleNoticeUrl` and `documentDeliveryFulfillmentUrl` drive the alert and delivery buttons. The field types come from `src/app/types/tiData.types.ts`.
 - **Several records:** on a search results page, give each record its own response with `articlesByDoi`, keyed by the DOI as Primo shows it. A DOI that isn't listed gets `article`. `E2E_SEARCH_URL`'s two DOIs are in `.env.example`.
-- **Covers:** the fixture journal's cover URL contains "default", which the add-on treats as a placeholder and hides. To show a cover, set `coverImageUrl: COVER_URL`: `journalResponse({ coverImageUrl: COVER_URL })` on a journal record, or `articleResponse({}, { coverImageUrl: COVER_URL })` on an article record, which takes its cover from the included journal. `COVER_URL` is in `test-data/journal.ts`; `mockApis()` serves a small image for it, so nothing external loads.
+- **Covers:** the fixture journal's cover URL contains "default", which the add-on treats as a placeholder and hides. To show a cover, set `coverImageUrl: COVER_URL`: `journalResponse({ coverImageUrl: COVER_URL })` on a journal record, or `articleResponse({}, { coverImageUrl: COVER_URL })` on an article record, which takes its cover from the included journal. `COVER_URL` is in `test-data/journal.ts`; `mockApis()` serves a small image for it, so nothing external loads. Check `addon.coverImage` is visible and `addon.primoRecordImage` is hidden.
+- **Links:** fixture links that open a page (`fullTextFile`, `contentLocation`, notice URLs) go on `e2e.example.org`, and BrowZine links on `browzine.com`, so `mockApis()` gives them a blank page. A link on any other host would load for real.
 - **Button logic:** the order in which buttons are chosen is in `src/app/services/button-info.service.ts`. For example, "Read Article" only appears next to "Download PDF" when `showFormatChoice` is on.
 - **Labels:** views can rename buttons in Alma. One sandbox view shows "View Article" instead of "Read Article". Match labels through `LABELS` so there's one place to adjust.
 - **The swap guard:** if a test calls `useConfig()` but Primo's config request is never intercepted, the test fails with "Primo configuration request was never intercepted". Otherwise it would quietly test the Alma config.
@@ -166,5 +184,5 @@ If the parameters stop arriving as JSON, response swapping can't work. The fallb
 ## Not covered yet
 
 - Expression of concern, problematic journal, Unpaywall, document delivery and link resolver scenarios
-- Journal cover cases (COV). The harness supports them through `COVER_URL`.
+- Journal cover cases (COV). The harness supports them through `COVER_URL`, `addon.coverImage` and `addon.primoRecordImage`.
 - Running in CI. The suite needs network access to a Primo sandbox view and `E2E_RECORD_URL`, `E2E_JOURNAL_RECORD_URL` and `E2E_SEARCH_URL` secrets.
