@@ -13,9 +13,16 @@ export type AddonHarness = {
   gotoRecord(): Promise<void>;
   /** Open the journal record page set in E2E_JOURNAL_RECORD_URL. */
   gotoJournalRecord(): Promise<void>;
+  /** Open the search results page set in E2E_SEARCH_URL. */
+  gotoSearch(): Promise<void>;
+  /**
+   * The locators below for record `index` on the page, counting from 0. The top-level locators
+   * are record 0, so use this for the other records on a search results page.
+   */
+  record(index: number): ReturnType<typeof addonLocators>;
 } & ReturnType<typeof addonLocators>;
 
-type RecordUrlVar = 'E2E_RECORD_URL' | 'E2E_JOURNAL_RECORD_URL';
+type RecordUrlVar = 'E2E_RECORD_URL' | 'E2E_JOURNAL_RECORD_URL' | 'E2E_SEARCH_URL';
 
 function recordUrl(name: RecordUrlVar): string {
   const url = process.env[name];
@@ -49,6 +56,10 @@ export const test = base.extend<{ addon: AddonHarness }>({
       gotoJournalRecord: async () => {
         await page.goto(recordUrl('E2E_JOURNAL_RECORD_URL'));
       },
+      gotoSearch: async () => {
+        await page.goto(recordUrl('E2E_SEARCH_URL'));
+      },
+      record: index => addonLocators(page, index),
       ...addonLocators(page),
     });
 
