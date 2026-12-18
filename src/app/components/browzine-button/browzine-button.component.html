@@ -3,11 +3,11 @@
 } @else {
   <div class="ti-browzine-button-container">
     <base-button
-      [ariaLabel]="buttonText()"
+      [ariaLabel]="displayText()"
       [color]="'sys-primary'"
       [icon]="IconType.BrowZine"
       [url]="url() || ''"
-      [buttonText]="buttonText()"
+      [buttonText]="displayText()"
     ></base-button>
   </div>
 }

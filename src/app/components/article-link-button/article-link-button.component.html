@@ -2,10 +2,10 @@
   <stacked-button [link]="updatedLink()" [stackType]="stackType()"></stacked-button>
 } @else {
   <base-button
-    [ariaLabel]="buttonText()"
+    [ariaLabel]="displayText()"
     [color]="'sys-primary'"
     [icon]="IconType.ArticleLink"
     [url]="url() || ''"
-    [buttonText]="buttonText()"
+    [buttonText]="displayText()"
   ></base-button>
 }

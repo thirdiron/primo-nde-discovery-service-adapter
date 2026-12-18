@@ -1,11 +1,12 @@
 import { Injectable } from '@angular/core';
 import { SearchEntity } from '../types/searchEntity.types';
-import { catchError, map, Observable, of } from 'rxjs';
+import { catchError, concat, defer, first, map, Observable, of, take } from 'rxjs';
 import { SearchEntityService } from './search-entity.service';
 import { EntityType } from '../shared/entity-type.enum';
 import { HttpService } from './http.service';
 import { ApiResult, ArticleData, JournalData } from '../types/tiData.types';
 import { ConfigService } from './config.service';
+import { CampusConfig } from '../types/campusConfig.types';
 
 export const DEFAULT_JOURNAL_COVER_INFO = {
   ariaLabel: '',
@@ -45,25 +46,45 @@ export class JournalCoverService {
 
     // If a DOI is present, use the article endpoint (it returns the journal via include=journal).
     if (isArticle && doi) {
-      return this.httpService
-        .getArticle(doi)
-        .pipe(
-          map(res => this.transformRes(res, EntityType.Article)),
-          catchError(() => of(''))
-        );
+      return this.firstCampusCover(campus =>
+        this.httpService
+          .getArticle(doi, campus)
+          .pipe(map(res => this.transformRes(res, EntityType.Article)))
+      );
     }
 
     // Otherwise, if an ISSN is present (journals and ISSN-only articles), use the journal endpoint.
     if (issn) {
-      return this.httpService
-        .getJournal(issn)
-        .pipe(
-          map(res => this.transformRes(res, EntityType.Journal)),
-          catchError(() => of(''))
-        );
+      return this.firstCampusCover(campus =>
+        this.httpService
+          .getJournal(issn, campus)
+          .pipe(map(res => this.transformRes(res, EntityType.Journal)))
+      );
     }
 
     return of('');
+  }
+
+  /**
+   * The cover from the first campus, in campus order, that returns one; '' when none does. A
+   * single-campus view has one campus, so this is one lookup, as before.
+   *
+   * Campuses are tried one at a time and only until one has a cover, since covers are expected to
+   * match across campuses. A campus whose lookup fails counts as having no cover. The buttons look
+   * the record up against every campus, so these responses usually come from HttpService's cache.
+   */
+  private firstCampusCover(
+    lookupCover: (campus: CampusConfig) => Observable<string>
+  ): Observable<string> {
+    const coverPerCampus$ = this.configService.getCampuses().map(campus =>
+      defer(() =>
+        lookupCover(campus).pipe(
+          take(1),
+          catchError(() => of(''))
+        )
+      )
+    );
+    return concat(...coverPerCampus$).pipe(first(coverUrl => !!coverUrl, ''));
   }
 
   transformRes(response: ApiResult, type: EntityType): string {
@@ -72,21 +93,14 @@ export class JournalCoverService {
 
     // If our response object data isn't an Article and isn't a Journal,
     // we can't proceed, so return empty string
-    if (
-      !this.httpService.isArticle(data) &&
-      !this.httpService.isJournal(data)
-    ) {
+    if (!this.httpService.isArticle(data) && !this.httpService.isJournal(data)) {
       return '';
     }
 
     const coverImageUrl = this.getCoverImageUrl(type, data, journal);
     const defaultCoverImage = this.isDefaultCoverImage(coverImageUrl);
 
-    if (
-      coverImageUrl &&
-      !defaultCoverImage &&
-      this.configService.showJournalCoverImages()
-    ) {
+    if (coverImageUrl && !defaultCoverImage && this.configService.showJournalCoverImages()) {
       return coverImageUrl;
     }
 
@@ -116,8 +130,6 @@ export class JournalCoverService {
   }
 
   private isDefaultCoverImage(coverImageUrl: string): boolean {
-    return !!(
-      coverImageUrl && coverImageUrl.toLowerCase().indexOf('default') > -1
-    );
+    return !!(coverImageUrl && coverImageUrl.toLowerCase().indexOf('default') > -1);
   }
 }
