@@ -1,9 +1,10 @@
 import type { Page, Route } from '@playwright/test';
 import { articleResponse } from '../test-data/article';
+import { COVER_IMAGE_PNG, COVER_URL } from '../test-data/journal';
 
 /** How one library answers article lookups. Every field is optional. */
 export type ArticleMock = {
-  /** Response body. Defaults to the `article` passed to mockThirdIronApis. */
+  /** Response body. Defaults to the `articlesByDoi` entry for the DOI, then to `article`. */
   json?: object;
   /** HTTP status. Defaults to 200. */
   status?: number;
@@ -14,12 +15,27 @@ export type ArticleMock = {
   delayMs?: number;
 };
 
+/**
+ * Article responses, most specific first: an `articlesByLibrary` entry's `json`, then the
+ * `articlesByDoi` entry for the DOI, then `article`.
+ */
 export type MockApisOptions = {
-  /** Article response for every library and DOI. Defaults to `articleResponse()`. */
+  /** Article response for every library and DOI not listed below. Defaults to `articleResponse()`. */
   article?: object;
   /**
+   * Article responses for particular DOIs, for pages with several records, e.g. a search
+   * results page. Keys are DOIs as Primo shows them; case doesn't matter. A DOI that isn't
+   * listed gets `article`.
+   * e.g.
+   * articlesByDoi: {
+   * '10.5194/gmd-12-2915-2019': articleResponse({ doi: … }),                      // record 0: PDF
+   * '10.1186/s13021-021-00191-6': articleResponse({ doi: …, fullTextFile: '' }),  // record 1: article link only
+   * }
+   */
+  articlesByDoi?: Record<string, object>;
+  /**
    * Article mocks for particular library IDs, for multi-campus views: each campus looks the
-   * record up against its own library. A library that isn't listed gets `article`.
+   * record up against its own library. A library that isn't listed answers with 200 and no delay.
    */
   articlesByLibrary?: Record<string, ArticleMock>;
   /** Journal search response (GET /search?issns=). Defaults to no journals, `{ data: [] }`. */
@@ -34,18 +50,31 @@ export const libraryIdOf = (url: string | URL) =>
   new URL(url).pathname.match(/\/libraries\/([^/]+)\//)?.[1] ?? '';
 
 /**
+ * The DOI in a Third Iron article lookup, /public/v1/libraries/{id}/articles/doi/{doi}, lower
+ * case. The add-on URL-encodes the DOI, so its slash arrives as %2F.
+ */
+export const doiOf = (url: string | URL) =>
+  decodeURIComponent(new URL(url).pathname.split('/articles/doi/')[1] ?? '').toLowerCase();
+
+/**
  * Mocks the Third Iron and Unpaywall APIs so the buttons depend only on the test's data.
- * Article responses are served for every DOI, so the record only needs to be an article.
+ * Every library and DOI gets `article` unless the options list it, so the record only needs to
+ * be an article. `COVER_URL` is answered with a small image, so a cover test loads nothing external.
  */
 export async function mockThirdIronApis(page: Page, opts: MockApisOptions = {}) {
   const article = opts.article ?? articleResponse();
   const journal = opts.journal ?? { data: [] };
+  const byDoi = new Map(
+    Object.entries(opts.articlesByDoi ?? {}).map(([doi, json]) => [doi.toLowerCase(), json])
+  );
 
   await page.route(
     url => isThirdIron(url, '/articles/doi/'),
     route => {
-      const mock = opts.articlesByLibrary?.[libraryIdOf(route.request().url())] ?? {};
-      return fulfill(route, mock.json ?? article, mock.status, mock.delayMs);
+      const url = route.request().url();
+      const mock = opts.articlesByLibrary?.[libraryIdOf(url)] ?? {};
+      const json = mock.json ?? byDoi.get(doiOf(url)) ?? article;
+      return fulfill(route, json, mock.status, mock.delayMs);
     }
   );
   await page.route(
@@ -55,6 +84,9 @@ export async function mockThirdIronApis(page: Page, opts: MockApisOptions = {}) 
   await page.route(
     url => url.hostname === 'api.unpaywall.org',
     route => route.fulfill({ status: 404, json: {} })
+  );
+  await page.route(COVER_URL, route =>
+    route.fulfill({ contentType: 'image/png', body: COVER_IMAGE_PNG })
   );
 }
 

@@ -53,7 +53,8 @@ e2e/
   test-data/
     addon-configs.ts        BASE_CONFIG, named SCENARIOS (complete configs, string values),
                             and CAMPUSES / campusKeys() for multi-campus configs
-    article.ts              Third Iron article/journal data, articleResponse() and journalResponse()
+    article.ts              Third Iron article data, articleResponse()
+    journal.ts              Third Iron journal data, journalResponse(), COVER_URL
   helpers/
     test.ts                 `test` with the `addon` fixture; import test/expect from here
     addon-locators.ts       Locators for the add-on's output (buttons, stacks, rows) and LABELS patterns
@@ -74,6 +75,8 @@ e2e/
             link-resolver-and-quick-links.spec.ts   Alma link resolver link, suppressed Quick Links
       multi-campus/
         multi-campus.spec.ts   One row per campus in config order, prefixes, config fallbacks, max-wait (MC-01 to MC-11)
+      primo-host-integration/        Automation ReOrg > Primo host integration
+        search-results.spec.ts       HOST-06: each search result gets its own buttons
     smoke.spec.ts           Alma config and live data, no swap or mocks
   tools/
     find-config-request.spec.ts  Discovery diagnostic
@@ -99,7 +102,7 @@ From largest to smallest, a test reaches the add-on's buttons through page → r
 
 Import `test` and `expect` from `helpers/test`. The `addon` fixture gives each test:
 
-- `addon.mockApis({ article?, journal?, articlesByLibrary? })` mocks the APIs. Call it before `gotoRecord()`. `article` is served for every library and DOI, and `journal` for every journal search (use `journalResponse()`). `articlesByLibrary` overrides it for particular library IDs, for multi-campus views, where each campus looks the record up against its own library. Each entry can set `json`, `status` and `delayMs`.
+- `addon.mockApis({ article?, articlesByDoi?, articlesByLibrary?, journal? })` mocks the APIs. Call it before `gotoRecord()`. `article` is served for every library and DOI, and `journal` for every journal search (use `journalResponse()`). `articlesByDoi` overrides `article` for particular DOIs, for pages with several records such as search results. `articlesByLibrary` sets the response for particular library IDs, for multi-campus views, where each campus looks the record up against its own library. Each entry can set `json`, `status` and `delayMs`; an entry's `json` takes precedence over `articlesByDoi`.
 - `addon.useConfig(config, { addonUrl? })` swaps the config. Call it before `gotoRecord()`.
 - `addon.gotoRecord()` opens `E2E_RECORD_URL`; `addon.gotoJournalRecord()` opens `E2E_JOURNAL_RECORD_URL`; `addon.gotoSearch()` opens `E2E_SEARCH_URL`.
 - Locators, all within the first record's slot unless noted:
@@ -143,6 +146,8 @@ Guidelines:
 - **Configs:** add a named scenario in `test-data/addon-configs.ts` built from `BASE_CONFIG`. Keep values as strings (`'true'`, not `true`), because that's how Primo sends them. `src/app/services/config.service.ts` shows what each key controls.
 - **Multi-campus configs:** build them from `campusKeys(1)`, `campusKeys(2)` and `campusKeys(3)`, which give each campus's library ID, API key and label prefix keys. Pass a campus as the second argument to put it in another slot, e.g. `campusKeys(1, CAMPUSES[1])`. `CAMPUSES` holds the same values for assertions and for `articlesByLibrary`. These tests need an add-on build with multi-campus rows, so point `E2E_RECORD_URL` at a view that loads one.
 - **Article data:** use `articleResponse({ ... })`. For example, `retractionNoticeUrl`, `expressionOfConcernNoticeUrl`, `problematicJournalArticleNoticeUrl` and `documentDeliveryFulfillmentUrl` drive the alert and delivery buttons. The field types come from `src/app/types/tiData.types.ts`.
+- **Several records:** on a search results page, give each record its own response with `articlesByDoi`, keyed by the DOI as Primo shows it. A DOI that isn't listed gets `article`. `E2E_SEARCH_URL`'s two DOIs are in `.env.example`.
+- **Covers:** the fixture journal's cover URL contains "default", which the add-on treats as a placeholder and hides. To show a cover, set `coverImageUrl: COVER_URL`: `journalResponse({ coverImageUrl: COVER_URL })` on a journal record, or `articleResponse({}, { coverImageUrl: COVER_URL })` on an article record, which takes its cover from the included journal. `COVER_URL` is in `test-data/journal.ts`; `mockApis()` serves a small image for it, so nothing external loads.
 - **Button logic:** the order in which buttons are chosen is in `src/app/services/button-info.service.ts`. For example, "Read Article" only appears next to "Download PDF" when `showFormatChoice` is on.
 - **Labels:** views can rename buttons in Alma. One sandbox view shows "View Article" instead of "Read Article". Match labels through `LABELS` so there's one place to adjust.
 - **The swap guard:** if a test calls `useConfig()` but Primo's config request is never intercepted, the test fails with "Primo configuration request was never intercepted". Otherwise it would quietly test the Alma config.
@@ -161,6 +166,5 @@ If the parameters stop arriving as JSON, response swapping can't work. The fallb
 ## Not covered yet
 
 - Expression of concern, problematic journal, Unpaywall, document delivery and link resolver scenarios
-- Journal covers, and journal records with mocked `search?issns=` responses beyond the link resolver case
-- Search results with different buttons per record. `mockApis()` serves one article response for every DOI.
+- Journal cover cases (COV). The harness supports them through `COVER_URL`.
 - Running in CI. The suite needs network access to a Primo sandbox view and `E2E_RECORD_URL`, `E2E_JOURNAL_RECORD_URL` and `E2E_SEARCH_URL` secrets.
