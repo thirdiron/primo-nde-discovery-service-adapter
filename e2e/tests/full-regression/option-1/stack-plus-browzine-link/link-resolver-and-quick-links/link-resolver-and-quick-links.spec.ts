@@ -22,7 +22,7 @@ test.describe('Full Regression > Option 1 > Stack + BrowZine Link > Link Resolve
 
       // Record displays in the search results; Download PDF dropdown displays
       await expect(addon.stackContainer).toBeVisible();
-      await expect(addon.stackMainButton).toHaveText(LABELS.pdf);
+      await expect(addon.stackMainButtons).toHaveText(LABELS.pdf);
       await expect(addon.stackMenuToggle).toBeVisible();
 
       // Click the PDF dropdown
@@ -51,8 +51,8 @@ test.describe('Full Regression > Option 1 > Stack + BrowZine Link > Link Resolve
 
       // "Available online" + "View Journal Contents" display
       // With only Primo's availability link in the stack, it's labelled "Available Online".
-      await expect(addon.browzineButtonWithStack).toHaveText(/View Journal Contents/i);
-      await expect(addon.stackMainButton).toHaveText(LABELS.availableOnline);
+      await expect(addon.browzineButtons).toHaveText(/View Journal Contents/i);
+      await expect(addon.stackMainButtons).toHaveText(LABELS.availableOnline);
     }
   );
 
@@ -78,7 +78,7 @@ test.describe('Full Regression > Option 1 > Stack + BrowZine Link > Link Resolve
 
       // Download PDF (LibKey) displays as the main stack button
       await expect(addon.stackContainer).toBeVisible();
-      await expect(addon.stackMainButton).toHaveText(LABELS.pdf);
+      await expect(addon.stackMainButtons).toHaveText(LABELS.pdf);
 
       // Open the stack dropdown
       await addon.stackMenuToggle.click();
