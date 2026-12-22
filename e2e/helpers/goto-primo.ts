@@ -2,14 +2,24 @@ import type { Page, Response, TestInfo } from '@playwright/test';
 
 // The Primo sandbox sometimes answers a record or search request with HTTP 200 and no records:
 // `"info": { "total": 0 }, "docs": []`. The page then shows "Record cannot be displayed", the
-// add-on never renders, and whichever test is running fails. The next load usually works, so
-// gotoPrimo() reloads when that happens. See BZ-11325.
+// add-on never renders, and whichever test is running fails. A later load usually works, so
+// gotoPrimo() waits and reloads when that happens. See BZ-11325.
 
 /** The request that brings the page's records: `/pnxs/<context>/<docid>` or the search `/pnxs?q=…`. */
 const RECORDS_REQUEST = /\/primaws\/rest\/pub\/pnxs(\/[^/?]+\/[^/?]+)?(\?|$)/;
 
+/**
+ * How long to wait before each reload. In a bad stretch the sandbox stays empty for a while, and
+ * reloads a second or two apart all came back empty, so each wait is longer than the last. The
+ * number of entries is the number of reloads.
+ */
+const RELOAD_DELAYS = [5_000, 15_000, 30_000];
+
 /** Loads per page, counting the first. */
-const MAX_LOADS = 3;
+const MAX_LOADS = RELOAD_DELAYS.length + 1;
+
+/** Time added to the test's timeout for each reload, on top of its wait, for the load itself. */
+const RELOAD_ALLOWANCE = 20_000;
 
 /** How long to wait for the records request after starting a load. */
 const RECORDS_TIMEOUT = 30_000;
@@ -29,8 +39,9 @@ async function isEmptyRecords(response: Response): Promise<boolean> {
 }
 
 /**
- * Opens a Primo record or search page. If Primo answers with no records, reloads, up to
- * MAX_LOADS loads in all, then fails with a message that says so.
+ * Opens a Primo record or search page. If Primo answers with no records, waits and reloads, up
+ * to MAX_LOADS loads in all, then fails with a message that says so. Each reload extends the
+ * test's timeout by its wait plus RELOAD_ALLOWANCE, so the waits don't use up the test's own time.
  */
 export async function gotoPrimo(page: Page, testInfo: TestInfo, url: string, name: string) {
   for (let load = 1; load <= MAX_LOADS; load++) {
@@ -55,9 +66,12 @@ export async function gotoPrimo(page: Page, testInfo: TestInfo, url: string, nam
     if (!(await isEmptyRecords(response))) return;
 
     if (load < MAX_LOADS) {
-      const description = `${name}: Primo returned no records on load ${load}, reloading`;
+      const delay = RELOAD_DELAYS[load - 1];
+      const description = `${name}: Primo returned no records on load ${load}, reloading in ${delay / 1000} s`;
       testInfo.annotations.push({ type: RELOAD_ANNOTATION, description });
       console.warn(`[e2e] ${testInfo.title}: ${description}`);
+      testInfo.setTimeout(testInfo.timeout + delay + RELOAD_ALLOWANCE);
+      await page.waitForTimeout(delay);
     }
   }
   throw new Error(

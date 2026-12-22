@@ -35,7 +35,7 @@ Failed tests keep a trace and a screenshot under `e2e/test-results/`. Open a tra
 
 The Primo sandbox sometimes answers the records request (`/primaws/rest/pub/pnxs`) with HTTP 200 and no records. The page then shows "Record cannot be displayed. This record may be restricted to signed-in or on-campus users only." The next load usually works.
 
-The goto helpers check that response and reload, up to three loads in all. Each reload prints an `[e2e] … reloading` line and adds a `primo-empty-record-reloaded` annotation to the test, which the HTML report shows. If all three loads come back empty, the test fails with "Primo returned no records for E2E_RECORD_URL on all 3 loads". That's a sandbox problem, not an add-on failure: run the test again later.
+The goto helpers check that response and, when it's empty, wait and reload, up to three times: after 5, 15 and 30 seconds. In a bad stretch the sandbox stays empty for a while, so reloading straight away rarely helps. Each reload prints an `[e2e] … reloading in N s` line and adds a `primo-empty-record-reloaded` annotation to the test, which the HTML report shows. A reload also extends the test's timeout by its wait plus 20 seconds, so a test can run past the usual 60 seconds. If all four loads come back empty, the test fails with "Primo returned no records for E2E_RECORD_URL on all 4 loads". That's a sandbox problem, not an add-on failure: run the test again later. The waits and the number of reloads are `RELOAD_DELAYS` in `helpers/goto-primo.ts`.
 
 Only this case is retried. Playwright's own `retries` setting is unchanged, so other failures still fail on the first try.
 

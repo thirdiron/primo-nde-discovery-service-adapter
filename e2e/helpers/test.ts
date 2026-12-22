@@ -11,8 +11,8 @@ export type AddonHarness = {
   /** Mock the Third Iron and Unpaywall APIs. Call before gotoRecord(). */
   mockApis(opts?: MockApisOptions): Promise<void>;
   /**
-   * Open the article record page set in E2E_RECORD_URL. This and the other goto helpers reload
-   * when the Primo sandbox returns no records, up to two times (see helpers/goto-primo.ts).
+   * Open the article record page set in E2E_RECORD_URL. This and the other goto helpers wait and
+   * reload when the Primo sandbox returns no records, up to three times (see helpers/goto-primo.ts).
    */
   gotoRecord(): Promise<void>;
   /** Open the journal record page set in E2E_JOURNAL_RECORD_URL. */
