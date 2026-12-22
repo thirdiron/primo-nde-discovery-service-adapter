@@ -242,11 +242,14 @@ test.describe('Full Regression > Multi-campus', () => {
     async ({ addon, page }) => {
       await addon.mockApis({ articlesByLibrary: { [VSCHT.libraryId]: { delayMs: 10_000 } } });
       await addon.useConfig(SCENARIOS.twoCampusNoStack);
+      await addon.gotoRecord();
+      // Start waiting after gotoRecord(): it can wait and reload when Primo returns no records,
+      // which would use up this timeout. Campus 2's response is delayed 10 s, so it can't arrive
+      // before this wait starts.
       const lateResponse = page.waitForResponse(
         response => libraryIdOf(response.url()) === VSCHT.libraryId,
         { timeout: 20_000 }
       );
-      await addon.gotoRecord();
 
       await expect(addon.rows).toHaveCount(1);
       await expectEachPrefixed(addon.row(0).buttonLabels, NTK.prefix);

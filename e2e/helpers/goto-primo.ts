@@ -70,7 +70,8 @@ export async function gotoPrimo(page: Page, testInfo: TestInfo, url: string, nam
       const description = `${name}: Primo returned no records on load ${load}, reloading in ${delay / 1000} s`;
       testInfo.annotations.push({ type: RELOAD_ANNOTATION, description });
       console.warn(`[e2e] ${testInfo.title}: ${description}`);
-      testInfo.setTimeout(testInfo.timeout + delay + RELOAD_ALLOWANCE);
+      // A timeout of 0 means no limit (--debug, --timeout=0), so leave it alone.
+      if (testInfo.timeout > 0) testInfo.setTimeout(testInfo.timeout + delay + RELOAD_ALLOWANCE);
       await page.waitForTimeout(delay);
     }
   }
