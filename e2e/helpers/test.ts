@@ -1,6 +1,7 @@
 import { test as base, expect, type Locator, type Page } from '@playwright/test';
 import type { AddonConfig } from '../test-data/addon-configs';
 import { addonLocators } from './addon-locators';
+import { gotoPrimo } from './goto-primo';
 import { routeAddonConfig, type RouteOptions } from './route-addon-config';
 import { mockThirdIronApis, type MockApisOptions } from './third-iron-api';
 
@@ -9,7 +10,10 @@ export type AddonHarness = {
   useConfig(config: AddonConfig, opts?: RouteOptions): Promise<void>;
   /** Mock the Third Iron and Unpaywall APIs. Call before gotoRecord(). */
   mockApis(opts?: MockApisOptions): Promise<void>;
-  /** Open the article record page set in E2E_RECORD_URL. */
+  /**
+   * Open the article record page set in E2E_RECORD_URL. This and the other goto helpers wait and
+   * reload when the Primo sandbox returns no records, up to three times (see helpers/goto-primo.ts).
+   */
   gotoRecord(): Promise<void>;
   /** Open the journal record page set in E2E_JOURNAL_RECORD_URL. */
   gotoJournalRecord(): Promise<void>;
@@ -50,21 +54,16 @@ function recordUrl(name: RecordUrlVar): string {
 export const test = base.extend<{ addon: AddonHarness }>({
   addon: async ({ page }, use, testInfo) => {
     const routes: { swapped: number }[] = [];
+    const goto = (name: RecordUrlVar) => gotoPrimo(page, testInfo, recordUrl(name), name);
 
     await use({
       useConfig: async (config, opts) => {
         routes.push(await routeAddonConfig(page, config, opts));
       },
       mockApis: async opts => mockThirdIronApis(page, opts),
-      gotoRecord: async () => {
-        await page.goto(recordUrl('E2E_RECORD_URL'));
-      },
-      gotoJournalRecord: async () => {
-        await page.goto(recordUrl('E2E_JOURNAL_RECORD_URL'));
-      },
-      gotoSearch: async () => {
-        await page.goto(recordUrl('E2E_SEARCH_URL'));
-      },
+      gotoRecord: () => goto('E2E_RECORD_URL'),
+      gotoJournalRecord: () => goto('E2E_JOURNAL_RECORD_URL'),
+      gotoSearch: () => goto('E2E_SEARCH_URL'),
       expectNewTab: async (locator, url) => {
         const [tab] = await Promise.all([page.waitForEvent('popup'), locator.click()]);
         await expect(tab, 'new tab URL').toHaveURL(url);

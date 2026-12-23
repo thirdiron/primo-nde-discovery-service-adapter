@@ -31,6 +31,14 @@ The e2e tests need Node 20.12 or newer, because the config reads `e2e/.env` with
 
 Failed tests keep a trace and a screenshot under `e2e/test-results/`. Open a trace with `npx playwright show-trace <path-to-trace.zip>`.
 
+### Empty records from the sandbox
+
+The Primo sandbox sometimes answers the records request (`/primaws/rest/pub/pnxs`) with HTTP 200 and no records. The page then shows "Record cannot be displayed. This record may be restricted to signed-in or on-campus users only." The next load usually works.
+
+The goto helpers check that response and, when it's empty, wait and reload, up to three times: after 5, 15 and 30 seconds. In a bad stretch the sandbox stays empty for a while, so reloading straight away rarely helps. Each reload prints an `[e2e] … reloading in N s` line and adds a `primo-empty-record-reloaded` annotation to the test, which the HTML report shows. A reload also extends the test's timeout by its wait plus 20 seconds, so a test can run past the usual 60 seconds. If all four loads come back empty, the test fails with "Primo returned no records for E2E_RECORD_URL on all 4 loads". That's a sandbox problem, not an add-on failure: run the test again later. The waits and the number of reloads are `RELOAD_DELAYS` in `helpers/goto-primo.ts`.
+
+Only this case is retried. Playwright's own `retries` setting is unchanged, so other failures still fail on the first try.
+
 ## How it works
 
 The add-on gets its config from Alma by this path:
@@ -59,6 +67,8 @@ e2e/
     test.ts                 `test` with the `addon` fixture; import test/expect from here
     addon-locators.ts       Locators for the add-on's output (buttons, stacks, rows, cover), Primo's own
                             elements, and LABELS patterns
+    goto-primo.ts           Opens Primo pages for the goto helpers; reloads when Primo returns no
+                            records
     route-addon-config.ts   Swaps the config in Primo's response
     third-iron-api.ts       Third Iron and Unpaywall API mocks, per library when needed, and blank
                             pages for the fixtures' links
@@ -109,7 +119,7 @@ Import `test` and `expect` from `helpers/test`. The `addon` fixture gives each t
 
 - `addon.mockApis({ article?, articlesByDoi?, articlesByLibrary?, journal? })` mocks the APIs, and answers the fixtures' links (on `e2e.example.org` and `browzine.com`) with a blank page. Call it before `gotoRecord()`. `article` is served for every library and DOI, and `journal` for every journal search (use `journalResponse()`). `articlesByDoi` overrides `article` for particular DOIs, for pages with several records such as search results. `articlesByLibrary` sets the response for particular library IDs, for multi-campus views, where each campus looks the record up against its own library. Each entry can set `json`, `status` and `delayMs`; an entry's `json` takes precedence over `articlesByDoi`.
 - `addon.useConfig(config, { addonUrl? })` swaps the config. Call it before `gotoRecord()`.
-- `addon.gotoRecord()` opens `E2E_RECORD_URL`; `addon.gotoJournalRecord()` opens `E2E_JOURNAL_RECORD_URL`; `addon.gotoSearch()` opens `E2E_SEARCH_URL`.
+- `addon.gotoRecord()` opens `E2E_RECORD_URL`; `addon.gotoJournalRecord()` opens `E2E_JOURNAL_RECORD_URL`; `addon.gotoSearch()` opens `E2E_SEARCH_URL`. Each reloads the page when the sandbox returns no records (see [Empty records from the sandbox](#empty-records-from-the-sandbox)).
 - `addon.expectNewTab(locator, url)` clicks `locator`, waits for the new tab the click opens, and checks its URL. It returns the tab. The add-on opens external links with `window.open(url, '_blank')`, so use this for any click test. Call `mockApis()` first, so the tab loads a blank page instead of a real PDF, article or BrowZine page.
 - Locators, all for the first record unless noted, grouped by where the element is on the page. Names start with their area, and plural names can match several elements.
   - The add-on's button slot:
@@ -178,6 +188,8 @@ The config location is part of Primo's undocumented API. If a release moves it, 
 2. Update `CONFIG_REQUEST` and the property path in `helpers/route-addon-config.ts`.
 
 Matching bodies are saved to `e2e/discovery-output/` (gitignored) with the API key redacted. They still contain the institution's config, so don't share them outside the team.
+
+If every goto helper fails with "Primo's records request (/primaws/rest/pub/pnxs) never came", Primo has changed how it requests records. Update `RECORDS_REQUEST` in `helpers/goto-primo.ts`, and check that an empty answer still has `"docs": []`.
 
 If the parameters stop arriving as JSON, response swapping can't work. The fallback is a test-only config override built into the add-on. Ask the add-on developers about it.
 
