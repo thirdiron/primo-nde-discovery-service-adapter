@@ -432,22 +432,6 @@ describe('StackedDropdownComponent', () => {
       expect(openUrlSpy).not.toHaveBeenCalled();
     });
 
-    it('runs the link action once when Enter is pressed on a menu item', () => {
-      const action = jasmine.createSpy('action');
-      const link = {
-        source: 'primoAvailability',
-        entityType: 'primoAvailability',
-        url: '',
-        action,
-        label: 'Other online options',
-      };
-      const event = new KeyboardEvent('keydown', { key: 'Enter' });
-
-      component.onMenuItemKeydown(event, link as any);
-
-      expect(action).toHaveBeenCalledTimes(1);
-    });
-
     it('runs the link action once when its menu item is clicked in the rendered menu', () => {
       const action = jasmine.createSpy('action');
       const links = [
@@ -493,56 +477,98 @@ describe('StackedDropdownComponent', () => {
 
       expect(openUrlSpy).not.toHaveBeenCalled();
     });
+  });
 
-    it('opens link when Enter is pressed on a menu item', () => {
-      const link = {
-        source: 'thirdIron',
-        entityType: 'HTML',
-        url: 'https://example.com/article',
-        showSecondaryButton: true,
-        ariaLabel: 'Article',
-        label: 'Read Article',
-      };
-      const openUrlSpy = spyOn(component['navigationService'], 'openUrl');
-      const event = new KeyboardEvent('keydown', { key: 'Enter' });
-      spyOn(event, 'preventDefault');
+  // Keyboard selection must behave like a mouse click: run the link once, close the menu and return
+  // focus to the toggle. Primo selects the record when focus comes back into it (BZ-11044).
+  describe('keyboard selection of a menu item', () => {
+    let action: jasmine.Spy;
+    let trigger: MatMenuTrigger;
+    let triggerEl: HTMLElement;
 
-      component.onMenuItemKeydown(event, link as any);
+    const keydown = (el: Element, key: string): KeyboardEvent => {
+      const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+      el.dispatchEvent(event);
+      fixture.detectChanges();
+      return event;
+    };
 
-      expect(event.preventDefault).toHaveBeenCalled();
-      expect(openUrlSpy).toHaveBeenCalledWith('https://example.com/article');
+    const menuItem = (label: string): HTMLElement => {
+      const overlayEl = TestBed.inject(OverlayContainer).getContainerElement();
+      const item = Array.from(
+        overlayEl.querySelectorAll('.ti-dropdown-option-button[mat-menu-item]')
+      ).find(el => el.getAttribute('aria-label') === label);
+      if (!item) throw new Error(`No menu item labelled "${label}"`);
+      return item as HTMLElement;
+    };
+
+    beforeEach(() => {
+      action = jasmine.createSpy('action');
+      const links = [
+        {
+          source: 'quicklink',
+          entityType: 'PDF',
+          url: 'https://example.com/pdf',
+          label: 'Get PDF',
+        },
+        {
+          source: 'primoAvailability',
+          entityType: 'primoAvailability',
+          url: '',
+          action,
+          label: 'Other online options',
+        },
+        {
+          source: 'quicklink',
+          entityType: 'HTML',
+          url: 'https://example.com/online',
+          label: 'Read Online',
+        },
+      ];
+      componentRef.setInput('links', links as any);
+      fixture.detectChanges();
+
+      const triggerDe = fixture.debugElement.query(By.directive(MatMenuTrigger));
+      trigger = triggerDe.injector.get(MatMenuTrigger);
+      triggerEl = triggerDe.nativeElement as HTMLElement;
+      triggerEl.focus();
+      trigger.openMenu();
+      fixture.detectChanges();
     });
 
-    it('opens link when Space is pressed on a menu item', () => {
-      const link = {
-        source: 'quicklink',
-        entityType: 'HTML',
-        url: 'https://example.com/online',
-        ariaLabel: 'Read Online',
-        label: 'Read Online',
-      };
+    for (const [name, key] of [
+      ['Enter', 'Enter'],
+      ['Space', ' '],
+    ]) {
+      it(`runs "Other online options" once, closes the menu and refocuses the toggle on ${name}`, async () => {
+        const event = keydown(menuItem('Other online options'), key);
+        await fixture.whenStable();
+
+        expect(event.defaultPrevented).toBeTrue();
+        expect(action).toHaveBeenCalledTimes(1);
+        expect(trigger.menuOpen).toBeFalse();
+        expect(document.activeElement).toBe(triggerEl);
+      });
+    }
+
+    it('opens a URL item once on Enter', () => {
       const openUrlSpy = spyOn(component['navigationService'], 'openUrl');
-      const event = new KeyboardEvent('keydown', { key: ' ' });
-      spyOn(event, 'preventDefault');
 
-      component.onMenuItemKeydown(event, link as any);
+      keydown(menuItem('Read Online'), 'Enter');
 
-      expect(event.preventDefault).toHaveBeenCalled();
-      expect(openUrlSpy).toHaveBeenCalledWith('https://example.com/online');
+      expect(openUrlSpy).toHaveBeenCalledOnceWith('https://example.com/online');
+      expect(trigger.menuOpen).toBeFalse();
     });
 
-    it('ignores non-Enter/Space keys for onMenuItemKeydown', () => {
-      const link = {
-        source: 'quicklink',
-        url: 'https://example.com/pdf',
-        entityType: 'PDF',
-      } as any;
+    it('ignores other keys', () => {
       const openUrlSpy = spyOn(component['navigationService'], 'openUrl');
-      const event = new KeyboardEvent('keydown', { key: 'a' });
 
-      component.onMenuItemKeydown(event, link);
+      const event = keydown(menuItem('Other online options'), 'a');
 
+      expect(event.defaultPrevented).toBeFalse();
+      expect(action).not.toHaveBeenCalled();
       expect(openUrlSpy).not.toHaveBeenCalled();
+      expect(trigger.menuOpen).toBeTrue();
     });
   });
 
