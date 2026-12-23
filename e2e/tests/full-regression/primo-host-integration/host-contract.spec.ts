@@ -19,21 +19,23 @@ test.describe('Full Regression > Automation ReOrg > Primo host integration', () 
     },
     async ({ addon, page }) => {
       // Read the body as soon as it arrives: gotoRecord() may reload the page, which discards it.
-      const configResponse = page
-        .waitForResponse(CONFIG_REQUEST, { timeout: 30_000 })
-        .then(async response => ({ url: response.url(), body: await response.json() }));
-      // If gotoRecord() fails first, don't leave this rejecting unhandled.
-      configResponse.catch(() => {});
+      const configs: { url: string; body: any }[] = [];
+      page.on('response', async response => {
+        if (!CONFIG_REQUEST.test(response.url())) return;
+        const body = await response.json().catch(() => null);
+        if (body) configs.push({ url: response.url(), body });
+      });
 
       await addon.gotoRecord();
 
-      const { url, body } = await configResponse.catch(error => {
-        throw new Error(
+      await expect
+        .poll(
+          () => configs.length,
           `No readable view configuration response from Primo (${CONFIG_REQUEST}). Primo may have ` +
-            'moved the add-on config. Run `npm run e2e:discover` to find it.',
-          { cause: error }
-        );
-      });
+            'moved the add-on config. Run `npm run e2e:discover` to find it.'
+        )
+        .toBeGreaterThan(0);
+      const [{ url, body }] = configs;
 
       // Assert on booleans, so a failure doesn't print the config's values.
       const path = `ndeAddons.${ADDON_NAME}`;
@@ -95,7 +97,9 @@ test.describe('Full Regression > Automation ReOrg > Primo host integration', () 
         .poll(() => articleLookups, 'the add-on should look the article up')
         .toBeGreaterThan(0);
 
-      await expect(addon.primoOnlineAvailability).toBeVisible();
+      // The add-on also restores the button if it's still loading after 8 s (MAX_WAIT_MS). Allow much
+      // less than that, so a restore that only the fallback makes fails here.
+      await expect(addon.primoOnlineAvailability).toBeVisible({ timeout: 3_000 });
       await expect(addon.rows).toHaveCount(0);
       await expect(addon.buttonLabels).toHaveCount(0);
     }
