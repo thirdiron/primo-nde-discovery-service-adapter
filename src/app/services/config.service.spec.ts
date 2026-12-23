@@ -493,6 +493,79 @@ describe('ConfigService', () => {
     });
   });
 
+  describe('apiEnvironment', () => {
+    const PRODUCTION_URL = 'https://public-api.thirdiron.com/public/v1/libraries/222';
+    const STAGING_URL = 'https://staging-public-api.thirdiron.com/public/v1/libraries/222';
+    let warnSpy: jasmine.Spy;
+
+    beforeEach(() => {
+      warnSpy = spyOn(console, 'warn');
+    });
+
+    const createService = async (apiEnvironment: unknown) => {
+      const testBed = await createTestModule({ ...MOCK_MODULE_PARAMETERS, apiEnvironment });
+      return testBed.inject(ConfigService);
+    };
+
+    it('should use production without a warning when apiEnvironment is missing', () => {
+      expect(service.getApiEnvironment()).toBe('production');
+      expect(service.getApiUrl()).toBe(PRODUCTION_URL);
+      expect(warnSpy).not.toHaveBeenCalled();
+    });
+
+    it('should use production without a warning when apiEnvironment is "production"', async () => {
+      const testService = await createService('production');
+
+      expect(testService.getApiUrl()).toBe(PRODUCTION_URL);
+      expect(warnSpy).not.toHaveBeenCalled();
+    });
+
+    it('should use staging when apiEnvironment is "staging"', async () => {
+      const testService = await createService('staging');
+
+      expect(testService.getApiEnvironment()).toBe('staging');
+      expect(testService.getApiUrl()).toBe(STAGING_URL);
+    });
+
+    it('should ignore case and surrounding spaces', async () => {
+      const testService = await createService(' Staging ');
+
+      expect(testService.getApiUrl()).toBe(STAGING_URL);
+    });
+
+    it('should use staging for every campus', async () => {
+      const testService = await createService('staging');
+      const campus: CampusConfig = {
+        index: 2,
+        libraryId: '1939',
+        apiKey: 'campus-2-key',
+        labelPrefix: 'MIYMTO:',
+      };
+
+      expect(testService.getApiUrl(campus)).toBe(
+        'https://staging-public-api.thirdiron.com/public/v1/libraries/1939'
+      );
+    });
+
+    it('should warn once per service instance when using staging', async () => {
+      const testService = await createService('staging');
+
+      testService.getApiUrl();
+      testService.getApiUrl();
+
+      expect(warnSpy).toHaveBeenCalledOnceWith(jasmine.stringMatching(/STAGING Third Iron API/));
+    });
+
+    for (const value of ['stage', 'https://staging-public-api.thirdiron.com', true]) {
+      it(`should fall back to production with a warning when apiEnvironment is ${JSON.stringify(value)}`, async () => {
+        const testService = await createService(value);
+
+        expect(testService.getApiUrl()).toBe(PRODUCTION_URL);
+        expect(warnSpy).toHaveBeenCalledOnceWith(jasmine.stringMatching(/Ignoring apiEnvironment/));
+      });
+    }
+  });
+
   describe('getApiKey', () => {
     it('should return the correct API key', () => {
       expect(service.getApiKey()).toBe('a9c7fb8f-9758-4ff9-9dc9-fcb4cbf32724');
