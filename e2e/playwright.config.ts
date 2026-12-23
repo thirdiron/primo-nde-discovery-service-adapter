@@ -17,6 +17,24 @@ if (existsSync(envFile)) {
 
 const isCI = !!process.env['CI'];
 
+// Slow the browser down only when you watch it: `--headed` on the command line (also via
+// `npm run e2e:headed`). Headless runs, including CI, are never slowed. Override the delay
+// with SLOWMO=<ms>. UI mode and the VS Code "show browser" option don't pass `--headed`, so
+// set SLOWMO=<ms> for those.
+//
+// Playwright loads this config again in every worker process, and a worker's argv doesn't
+// include the CLI flags. So the main process records the flag in an env var, which the workers
+// it starts inherit.
+if (process.argv.includes('--headed')) {
+  process.env['E2E_HEADED'] = '1';
+}
+const headed = process.env['E2E_HEADED'] === '1';
+const slowMoEnv = process.env['SLOWMO'];
+const slowMo = slowMoEnv ? Number(slowMoEnv) : headed ? 500 : 0;
+if (!Number.isFinite(slowMo) || slowMo < 0) {
+  throw new Error(`SLOWMO must be a number of milliseconds, 0 or more. Got "${slowMoEnv}".`);
+}
+
 export default defineConfig({
   timeout: 60_000,
   expect: { timeout: 15_000 },
@@ -63,7 +81,11 @@ export default defineConfig({
     screenshot: 'only-on-failure',
   },
   projects: [
-    { name: 'chromium', testDir: './tests', use: { ...devices['Desktop Chrome'] } },
+    {
+      name: 'chromium',
+      testDir: './tests',
+      use: { ...devices['Desktop Chrome'], launchOptions: { slowMo } },
+    },
     // Diagnostic run with `npm run e2e:discover`. Not part of the regular suite.
     { name: 'discovery', testDir: './tools', use: { ...devices['Desktop Chrome'] } },
   ],

@@ -22,12 +22,27 @@ The e2e tests need Node 20.12 or newer, because the config reads `e2e/.env` with
 | Command                 | What it does                                                         |
 | ----------------------- | -------------------------------------------------------------------- |
 | `npm run e2e`           | Runs the suite headless                                              |
-| `npm run e2e:headed`    | Runs the suite with a visible browser                                |
+| `npm run e2e:headed`    | Runs the suite with a visible browser, slowed down (see below)       |
 | `npm run e2e:ui`        | Opens Playwright's UI mode for picking, watching and debugging tests |
 | `npm run e2e:report`    | Opens the HTML report from the last run                              |
 | `npm run e2e:typecheck` | Type-checks the E2E code                                             |
 | `npm run e2e:discover`  | Diagnostic: finds where Primo puts the add-on config (see below)     |
 | `npm run e2e:qase`      | Runs the suite headless and reports the results to Qase              |
+
+### Watching a test in slow motion
+
+Runs are headless and full speed by default. When `--headed` is on the command line, the config adds a 500 ms delay (Playwright's `slowMo`) before each action, so you can follow what the test does. For example, to run one spec:
+
+```bash
+QASE_MODE=off npx playwright test tests/full-regression/article-button-logic/article-button-logic.spec.ts --project=chromium --headed
+```
+
+- Set `SLOWMO=<ms>` to change the delay, e.g. `SLOWMO=1000 npm run e2e:headed`. It also works for runs that don't pass `--headed`: UI mode (`npm run e2e:ui`) and the VS Code "show browser" option. In those, nothing is slowed unless you set it.
+- `SLOWMO` must be a number of milliseconds, 0 or more. Anything else stops the run with an error.
+- `--headed` and `SLOWMO` only affect the `chromium` project, not the `discovery` diagnostic (`npm run e2e:discover`).
+- Headless runs, including CI, are never slowed unless `SLOWMO` is set.
+- A slowed run can get close to the 60-second test timeout. Add `--timeout=0` if it does.
+- Run from the repo root, add `--config=e2e/playwright.config.ts`. Without it, Playwright ignores `e2e/.env` and writes `test-results/` to the repo root.
 
 Failed tests keep a trace and a screenshot under `e2e/test-results/`. Open a trace with `npx playwright show-trace <path-to-trace.zip>`.
 
