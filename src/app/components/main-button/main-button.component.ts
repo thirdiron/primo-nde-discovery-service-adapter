@@ -5,6 +5,7 @@ import { ButtonType } from 'src/app/shared/button-type.enum';
 import { EntityType } from 'src/app/shared/entity-type.enum';
 import { TranslationService } from '../../services/translation.service';
 import { StackLink } from 'src/app/types/primoViewModel.types';
+import { applyLabelPrefix } from 'src/app/shared/label-prefix';
 import { StackedButtonComponent } from '../stacked-dropdown/components/stacked-button.component';
 import { NavigationService } from '../../services/navigation.service';
 
@@ -26,14 +27,21 @@ export class MainButtonComponent {
     url: '',
     label: '',
   });
+  // Campus label prefix (multi-campus mode only), prepended to the visible label and aria-label.
+  labelPrefix = input<string>('');
 
   // Derived values from inputs
   buttonText = signal<string>('');
+  // Translated button text with the campus prefix, if any.
+  displayText = computed(() => applyLabelPrefix(this.labelPrefix(), this.buttonText()));
   buttonIcon = computed<IconType>(() => this.getButtonIcon(this.buttonType()));
 
   updatedLink = computed(() => {
     const originalLink = this.link();
-    const computedLabel = this.buttonText() || originalLink.label;
+    const computedLabel = applyLabelPrefix(
+      this.labelPrefix(),
+      this.buttonText() || originalLink.label
+    );
     const defaultIcon = IconType.None;
     const computedIcon = this.buttonIcon() || originalLink.icon || defaultIcon;
 
@@ -94,7 +102,9 @@ export class MainButtonComponent {
           translationKey: 'LibKey.articleExpressionOfConcernText',
           fallbackText: 'Expression of Concern',
         };
+      // Journal records share the article-level label (and its customization).
       case ButtonType.ProblematicJournalArticle:
+      case ButtonType.ProblematicJournal:
         return {
           translationKey: 'LibKey.problematicJournalText',
           fallbackText: 'Problematic Journal',
@@ -148,6 +158,7 @@ export class MainButtonComponent {
         icon = IconType.ArticleAlert;
         break;
       case ButtonType.ProblematicJournalArticle:
+      case ButtonType.ProblematicJournal:
         icon = IconType.ArticleAlert;
         break;
       case ButtonType.DirectToPDF:

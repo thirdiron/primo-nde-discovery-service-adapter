@@ -6,6 +6,7 @@ export enum ButtonType {
   Retraction = 'Retraction',
   ExpressionOfConcern = 'ExpressionOfConcern',
   ProblematicJournalArticle = 'ProblematicJournalArticle',
+  ProblematicJournal = 'ProblematicJournal',
   UnpaywallDirectToPDF = 'UnpaywallDirectToPDF',
   UnpaywallArticleLink = 'UnpaywallArticleLink',
   UnpaywallManuscriptPDF = 'UnpaywallManuscriptPDF',
