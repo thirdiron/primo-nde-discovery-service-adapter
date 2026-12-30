@@ -2,9 +2,9 @@ import type { Page, Route } from '@playwright/test';
 import { articleResponse } from '../test-data/article';
 import { COVER_IMAGE_PNG, COVER_URL } from '../test-data/journal';
 
-/** How one library answers article lookups. Every field is optional. */
+/** How article lookups are answered for one library or one DOI. Every field is optional. */
 export type ArticleMock = {
-  /** Response body. Defaults to the `articlesByDoi` entry for the DOI, then to `article`. */
+  /** Response body. Defaults to `article`. */
   json?: object;
   /** HTTP status. Defaults to 200. */
   status?: number;
@@ -16,23 +16,24 @@ export type ArticleMock = {
 };
 
 /**
- * Article responses, most specific first: an `articlesByLibrary` entry's `json`, then the
- * `articlesByDoi` entry for the DOI, then `article`.
+ * Article responses, most specific first: the `articlesByLibrary` entry for the library, then the
+ * `articlesByDoi` entry for the DOI, then `article`. Each field is looked up separately, so a
+ * library entry that sets only `delayMs` still gets the DOI entry's `json` and `status`.
  */
 export type MockApisOptions = {
   /** Article response for every library and DOI not listed below. Defaults to `articleResponse()`. */
   article?: object;
   /**
-   * Article responses for particular DOIs, for pages with several records, e.g. a search
-   * results page. Keys are DOIs as Primo shows them; case doesn't matter. A DOI that isn't
-   * listed gets `article`.
+   * Article mocks for particular DOIs, for pages with several records, e.g. a search results
+   * page. Keys are DOIs as Primo shows them; case doesn't matter. A DOI that isn't listed gets
+   * `article`. Use `{ status: 404 }` for a record with no Third Iron match.
    * e.g.
    * articlesByDoi: {
-   * '10.5194/gmd-12-2915-2019': articleResponse({ doi: … }),                      // record 0: PDF
-   * '10.1186/s13021-021-00191-6': articleResponse({ doi: …, fullTextFile: '' }),  // record 1: article link only
+   * '10.5194/gmd-12-2915-2019': { json: articleResponse({ doi: … }) },  // record 0: PDF
+   * '10.1186/s13021-021-00191-6': { status: 404 },                      // record 1: no match
    * }
    */
-  articlesByDoi?: Record<string, object>;
+  articlesByDoi?: Record<string, ArticleMock>;
   /**
    * Article mocks for particular library IDs, for multi-campus views: each campus looks the
    * record up against its own library. A library that isn't listed answers with 200 and no delay.
@@ -75,16 +76,15 @@ export async function mockThirdIronApis(page: Page, opts: MockApisOptions = {}) 
   const article = opts.article ?? articleResponse();
   const journal = opts.journal ?? { data: [] };
   const byDoi = new Map(
-    Object.entries(opts.articlesByDoi ?? {}).map(([doi, json]) => [doi.toLowerCase(), json])
+    Object.entries(opts.articlesByDoi ?? {}).map(([doi, mock]) => [doi.toLowerCase(), mock])
   );
 
   await page.route(
     url => isThirdIron(url, '/articles/doi/'),
     route => {
       const url = route.request().url();
-      const mock = opts.articlesByLibrary?.[libraryIdOf(url)] ?? {};
-      const json = mock.json ?? byDoi.get(doiOf(url)) ?? article;
-      return fulfill(route, json, mock.status, mock.delayMs);
+      const mock = { ...byDoi.get(doiOf(url)), ...opts.articlesByLibrary?.[libraryIdOf(url)] };
+      return fulfill(route, mock.json ?? article, mock.status, mock.delayMs);
     }
   );
   await page.route(
