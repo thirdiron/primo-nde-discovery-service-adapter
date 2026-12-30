@@ -14,6 +14,18 @@ const EXTRA_CAMPUS_KEY_PATTERN = /^campus(\d+)(LibraryId|ApiKey|LabelPrefix)$/;
 type CampusField = 'libraryId' | 'apiKey' | 'labelPrefix';
 const CAMPUS_FIELDS: CampusField[] = ['libraryId', 'apiKey', 'labelPrefix'];
 
+/**
+ * Third Iron API base URLs, chosen by the internal `apiEnvironment` config key. QA sets it to
+ * "staging" (with staging library IDs and API keys) for manual testing; everyone else gets
+ * production. An allowlist rather than a free-form URL, so API keys only go to our own hosts.
+ */
+const API_BASE_URLS = {
+  production: 'https://public-api.thirdiron.com/public/v1/libraries',
+  staging: 'https://staging-public-api.thirdiron.com/public/v1/libraries',
+} as const;
+
+type ApiEnvironment = keyof typeof API_BASE_URLS;
+
 interface ResolvedCampuses {
   campuses: CampusConfig[];
   multiCampus: boolean;
@@ -29,6 +41,7 @@ interface ResolvedCampuses {
 })
 export class ConfigService {
   private resolvedCampuses?: ResolvedCampuses;
+  private resolvedApiEnvironment?: ApiEnvironment;
 
   constructor(
     @Inject('MODULE_PARAMETERS') public moduleParameters: any,
@@ -150,7 +163,32 @@ export class ConfigService {
 
   /** API URL for a campus. With no campus, uses the top-level `libraryId` (campus 1). */
   getApiUrl(campus?: CampusConfig): string {
-    return `https://public-api.thirdiron.com/public/v1/libraries/${this.getLibraryId(campus)}`;
+    return `${API_BASE_URLS[this.getApiEnvironment()]}/${this.getLibraryId(campus)}`;
+  }
+
+  /**
+   * Which Third Iron API to call: "staging" only when `apiEnvironment` says so (case and
+   * surrounding spaces ignored), otherwise "production". Resolved once per service instance, so
+   * the staging warning is logged once per page load.
+   */
+  getApiEnvironment(): ApiEnvironment {
+    if (this.resolvedApiEnvironment) {
+      return this.resolvedApiEnvironment;
+    }
+
+    const value = this.getTrimmedParam('apiEnvironment').toLowerCase();
+    if (value === 'staging') {
+      this.resolvedApiEnvironment = 'staging';
+      this.warnConfig('Using the STAGING Third Iron API (apiEnvironment is "staging").');
+    } else {
+      if (value && value !== 'production') {
+        this.warnConfig(
+          'Ignoring apiEnvironment: it must be "production" or "staging". Using the production Third Iron API.'
+        );
+      }
+      this.resolvedApiEnvironment = 'production';
+    }
+    return this.resolvedApiEnvironment;
   }
 
   // With no campus, the library ID and API key are trimmed exactly as getCampuses() trims

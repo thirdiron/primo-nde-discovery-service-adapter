@@ -165,6 +165,20 @@ DebugApi->>App: notify subscribers (optional)
 App->>HostPage: console logs gated by debug state
 ```
 
+### Testing against the staging API
+
+For internal QA only; this isn't in the customer documentation. By default the add-on calls the production Third Iron API (`public-api.thirdiron.com`). To point a view at the staging API (`staging-public-api.thirdiron.com`), upload a config.json for that view in Alma with:
+
+```
+"apiEnvironment": "staging",
+"libraryId": "<staging library ID>",
+"apiKey": "<staging API key>"
+```
+
+Staging and production use different API keys, so change the library ID and API key along with `apiEnvironment`. In multi-campus mode, every campus's keys must be staging keys too. Any other value, or no `apiEnvironment` at all, means production.
+
+While a view uses staging, the add-on logs `[TI-NDE] Using the STAGING Third Iron API` to the browser console on every page load, whether or not debug mode is on. Use the LIBKEY_NDE test view for this, not the view the e2e tests run against.
+
 ### Sync the forked repo
 
 1. Verify existing remotes by running: `git remote -v`. You should see an `origin` remote pointing to your fork on GitHub.
