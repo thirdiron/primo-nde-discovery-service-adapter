@@ -58,10 +58,18 @@ export class StackedDropdownComponent {
     }
   }
 
-  onMenuItemKeydown(event: KeyboardEvent, link: StackLink): void {
+  /**
+   * Menu items are `div`s (each holds a `button`, and buttons can't nest), so the browser doesn't
+   * turn Enter or Space into a click the way it does for Primo's own `button` menu items. Click the
+   * item instead of running its link directly: the click runs `onMenuItemClick` and then reaches the
+   * menu panel, which closes the menu and returns focus to its toggle, the same as a mouse click.
+   * Without that, the menu stays open and Primo's "Other online options" leaves focus in the
+   * Requests section instead of selecting the record (BZ-11044).
+   */
+  onMenuItemKeydown(event: KeyboardEvent): void {
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
-      this.onMenuItemClick(link);
+      (event.currentTarget as HTMLElement | null)?.click();
     }
   }
 
