@@ -142,4 +142,54 @@ describe('ArticleLinkButtonComponent', () => {
       expect(buttonTextSpan.textContent).toContain('Read Article');
     });
   });
+
+  describe('Campus label prefix', () => {
+    it('prefixes the visible text and aria-label', async () => {
+      componentRef.setInput('url', 'www.test.article-link.com');
+      componentRef.setInput('labelPrefix', 'NTK:');
+      fixture.autoDetectChanges();
+      await fixture.whenStable();
+
+      const host = fixture.nativeElement as HTMLElement;
+      expect(host.querySelector('[data-testid="ti-button-text"]')?.textContent?.trim()).toBe(
+        'NTK: Read Article'
+      );
+      expect(host.querySelector('button')?.getAttribute('aria-label')).toBe('NTK: Read Article');
+    });
+
+    it('shows the plain translated text when the prefix is empty', async () => {
+      componentRef.setInput('url', 'www.test.article-link.com');
+      fixture.autoDetectChanges();
+      await fixture.whenStable();
+
+      const host = fixture.nativeElement as HTMLElement;
+      expect(host.querySelector('[data-testid="ti-button-text"]')?.textContent?.trim()).toBe(
+        'Read Article'
+      );
+      expect(host.querySelector('button')?.getAttribute('aria-label')).toBe('Read Article');
+    });
+
+    it('prefixes the stacked button label and aria-label when stack is true', async () => {
+      componentRef.setInput('url', 'https://example.com/article');
+      componentRef.setInput('stack', true);
+      componentRef.setInput('stackType', 'dropdown');
+      componentRef.setInput('labelPrefix', 'UOCHB:');
+      componentRef.setInput('link', {
+        entityType: EntityType.Article,
+        url: 'https://example.com/article',
+        showSecondaryButton: true,
+        source: 'thirdIron',
+      } as any);
+      fixture.autoDetectChanges();
+      await fixture.whenStable();
+
+      const stacked = fixture.nativeElement.querySelector('stacked-button') as HTMLElement;
+      expect(stacked.querySelector('.quicklink-button-text')?.textContent?.trim()).toBe(
+        'UOCHB: Read Article'
+      );
+      expect(stacked.querySelector('button')?.getAttribute('aria-label')).toBe(
+        'UOCHB: Read Article'
+      );
+    });
+  });
 });

@@ -252,6 +252,153 @@ describe('StackedDropdownComponent', () => {
     expect(dropdown).toBeFalsy();
   });
 
+  describe('campus label prefix', () => {
+    // The button components set their translated text from an effect, so a second change
+    // detection pass is needed before it shows.
+    const render = (links: unknown[]) => {
+      componentRef.setInput('links', links as any);
+      fixture.detectChanges();
+      fixture.detectChanges();
+    };
+    const openMenuOverlay = (): HTMLElement => {
+      const triggerDe = fixture.debugElement.query(By.directive(MatMenuTrigger));
+      triggerDe.injector.get(MatMenuTrigger).openMenu();
+      fixture.detectChanges();
+      return TestBed.inject(OverlayContainer).getContainerElement();
+    };
+    const buttonTexts = (root: HTMLElement) =>
+      Array.from(root.querySelectorAll('.quicklink-button-text')).map(el =>
+        (el.textContent || '').trim()
+      );
+
+    it("passes each Third Iron link's labelPrefix to the button that renders it", () => {
+      const links = [
+        {
+          source: 'thirdIron',
+          entityType: 'Article',
+          url: 'https://example.com/pdf',
+          mainButtonType: 'DirectToPDF',
+          ariaLabel: '',
+          label: '',
+          labelPrefix: 'NTK:',
+        },
+        {
+          source: 'thirdIron',
+          entityType: 'Article',
+          url: 'https://example.com/article',
+          showSecondaryButton: true,
+          labelPrefix: 'NTK:',
+        },
+        {
+          source: 'thirdIron',
+          entityType: 'Article',
+          url: 'https://example.com/browzine',
+          mainButtonType: 'Browzine',
+          labelPrefix: 'NTK:',
+        },
+      ];
+      render(links);
+
+      const nativeEl = fixture.nativeElement as HTMLElement;
+      expect(buttonTexts(nativeEl)).toEqual(['NTK: Download PDF']);
+      expect(buttonTexts(openMenuOverlay())).toEqual([
+        'NTK: Read Article',
+        'NTK: View Issue Contents',
+      ]);
+    });
+
+    it('passes the prefix to a Third Iron BrowZine main button', () => {
+      const links = [
+        {
+          source: 'thirdIron',
+          entityType: 'Journal',
+          url: 'https://example.com/browzine',
+          mainButtonType: 'Browzine',
+          labelPrefix: 'VSCHT:',
+        },
+      ];
+      render(links);
+
+      expect(buttonTexts(fixture.nativeElement)).toEqual(['VSCHT: View Journal Contents']);
+    });
+
+    it('renders Primo links with the label they were given (prefixed upstream)', () => {
+      const links = [
+        {
+          source: 'quicklink',
+          entityType: 'PDF',
+          url: 'https://example.com/pdf',
+          ariaLabel: 'NTK: Get PDF',
+          label: 'NTK: Get PDF',
+        },
+      ];
+      render(links);
+
+      expect(buttonTexts(fixture.nativeElement)).toEqual(['NTK: Get PDF']);
+    });
+
+    describe('menu toggle accessible name', () => {
+      const twoLinks = [
+        {
+          source: 'quicklink',
+          entityType: 'PDF',
+          url: 'https://example.com/pdf',
+          ariaLabel: 'NTK: Get PDF',
+          label: 'NTK: Get PDF',
+        },
+        {
+          source: 'quicklink',
+          entityType: 'HTML',
+          url: 'https://example.com/html',
+          ariaLabel: 'NTK: Get HTML',
+          label: 'NTK: Get HTML',
+        },
+      ];
+      const toggleAriaLabel = () =>
+        (fixture.nativeElement as HTMLElement)
+          .querySelector('.ti-dropdown-toggle')
+          ?.getAttribute('aria-label');
+
+      it('keeps the plain label when there is no campus prefix', () => {
+        render(twoLinks);
+
+        expect(toggleAriaLabel()).toBe('Open additional links menu');
+      });
+
+      it("starts with the row's campus prefix, so each campus's toggle has its own name", () => {
+        componentRef.setInput('labelPrefix', 'NTK:');
+        render(twoLinks);
+
+        expect(toggleAriaLabel()).toBe('NTK: Open additional links menu');
+      });
+
+      it('updates when the prefix changes', () => {
+        componentRef.setInput('labelPrefix', 'NTK:');
+        render(twoLinks);
+        componentRef.setInput('labelPrefix', 'VSCHT:');
+        fixture.detectChanges();
+
+        expect(toggleAriaLabel()).toBe('VSCHT: Open additional links menu');
+      });
+    });
+
+    it('renders Third Iron labels unprefixed when links carry no prefix', () => {
+      const links = [
+        {
+          source: 'thirdIron',
+          entityType: 'Article',
+          url: 'https://example.com/pdf',
+          mainButtonType: 'DirectToPDF',
+          ariaLabel: '',
+          label: '',
+        },
+      ];
+      render(links);
+
+      expect(buttonTexts(fixture.nativeElement)).toEqual(['Download PDF']);
+    });
+  });
+
   describe('onMenuItemClick', () => {
     it('opens link when url is present', () => {
       const link = {
@@ -283,22 +430,6 @@ describe('StackedDropdownComponent', () => {
 
       expect(action).toHaveBeenCalledTimes(1);
       expect(openUrlSpy).not.toHaveBeenCalled();
-    });
-
-    it('runs the link action once when Enter is pressed on a menu item', () => {
-      const action = jasmine.createSpy('action');
-      const link = {
-        source: 'primoAvailability',
-        entityType: 'primoAvailability',
-        url: '',
-        action,
-        label: 'Other online options',
-      };
-      const event = new KeyboardEvent('keydown', { key: 'Enter' });
-
-      component.onMenuItemKeydown(event, link as any);
-
-      expect(action).toHaveBeenCalledTimes(1);
     });
 
     it('runs the link action once when its menu item is clicked in the rendered menu', () => {
@@ -346,68 +477,114 @@ describe('StackedDropdownComponent', () => {
 
       expect(openUrlSpy).not.toHaveBeenCalled();
     });
+  });
 
-    it('opens link when Enter is pressed on a menu item', () => {
-      const link = {
-        source: 'thirdIron',
-        entityType: 'HTML',
-        url: 'https://example.com/article',
-        showSecondaryButton: true,
-        ariaLabel: 'Article',
-        label: 'Read Article',
-      };
-      const openUrlSpy = spyOn(component['navigationService'], 'openUrl');
-      const event = new KeyboardEvent('keydown', { key: 'Enter' });
-      spyOn(event, 'preventDefault');
+  // Keyboard selection must behave like a mouse click: run the link once, close the menu and return
+  // focus to the toggle. Primo selects the record when focus comes back into it (BZ-11044).
+  describe('keyboard selection of a menu item', () => {
+    let action: jasmine.Spy;
+    let trigger: MatMenuTrigger;
+    let triggerEl: HTMLElement;
 
-      component.onMenuItemKeydown(event, link as any);
+    const keydown = (el: Element, key: string): KeyboardEvent => {
+      const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+      el.dispatchEvent(event);
+      fixture.detectChanges();
+      return event;
+    };
 
-      expect(event.preventDefault).toHaveBeenCalled();
-      expect(openUrlSpy).toHaveBeenCalledWith('https://example.com/article');
+    const menuItem = (label: string): HTMLElement => {
+      const overlayEl = TestBed.inject(OverlayContainer).getContainerElement();
+      const item = Array.from(
+        overlayEl.querySelectorAll('.ti-dropdown-option-button[mat-menu-item]')
+      ).find(el => el.getAttribute('aria-label') === label);
+      if (!item) throw new Error(`No menu item labelled "${label}"`);
+      return item as HTMLElement;
+    };
+
+    beforeEach(() => {
+      action = jasmine.createSpy('action');
+      const links = [
+        {
+          source: 'quicklink',
+          entityType: 'PDF',
+          url: 'https://example.com/pdf',
+          label: 'Get PDF',
+        },
+        {
+          source: 'primoAvailability',
+          entityType: 'primoAvailability',
+          url: '',
+          action,
+          label: 'Other online options',
+        },
+        {
+          source: 'quicklink',
+          entityType: 'HTML',
+          url: 'https://example.com/online',
+          label: 'Read Online',
+        },
+      ];
+      componentRef.setInput('links', links as any);
+      fixture.detectChanges();
+
+      const triggerDe = fixture.debugElement.query(By.directive(MatMenuTrigger));
+      trigger = triggerDe.injector.get(MatMenuTrigger);
+      triggerEl = triggerDe.nativeElement as HTMLElement;
+      triggerEl.focus();
+      trigger.openMenu();
+      fixture.detectChanges();
     });
 
-    it('opens link when Space is pressed on a menu item', () => {
-      const link = {
-        source: 'quicklink',
-        entityType: 'HTML',
-        url: 'https://example.com/online',
-        ariaLabel: 'Read Online',
-        label: 'Read Online',
-      };
+    for (const [name, key] of [
+      ['Enter', 'Enter'],
+      ['Space', ' '],
+    ]) {
+      it(`runs "Other online options" once, closes the menu and refocuses the toggle on ${name}`, async () => {
+        const event = keydown(menuItem('Other online options'), key);
+        await fixture.whenStable();
+
+        expect(event.defaultPrevented).toBeTrue();
+        expect(action).toHaveBeenCalledTimes(1);
+        expect(trigger.menuOpen).toBeFalse();
+        expect(document.activeElement).toBe(triggerEl);
+      });
+    }
+
+    it('opens a URL item once on Enter', () => {
       const openUrlSpy = spyOn(component['navigationService'], 'openUrl');
-      const event = new KeyboardEvent('keydown', { key: ' ' });
-      spyOn(event, 'preventDefault');
 
-      component.onMenuItemKeydown(event, link as any);
+      keydown(menuItem('Read Online'), 'Enter');
 
-      expect(event.preventDefault).toHaveBeenCalled();
-      expect(openUrlSpy).toHaveBeenCalledWith('https://example.com/online');
+      expect(openUrlSpy).toHaveBeenCalledOnceWith('https://example.com/online');
+      expect(trigger.menuOpen).toBeFalse();
     });
 
-    it('ignores non-Enter/Space keys for onMenuItemKeydown', () => {
-      const link = {
-        source: 'quicklink',
-        url: 'https://example.com/pdf',
-        entityType: 'PDF',
-      } as any;
+    it('ignores other keys', () => {
       const openUrlSpy = spyOn(component['navigationService'], 'openUrl');
-      const event = new KeyboardEvent('keydown', { key: 'a' });
 
-      component.onMenuItemKeydown(event, link);
+      const event = keydown(menuItem('Other online options'), 'a');
 
+      expect(event.defaultPrevented).toBeFalse();
+      expect(action).not.toHaveBeenCalled();
       expect(openUrlSpy).not.toHaveBeenCalled();
+      expect(trigger.menuOpen).toBeTrue();
     });
   });
 
   describe('toEntityType', () => {
     it('returns Article for Article enum or string', () => {
       expect(component.toEntityType('Article')).toBe(component.EntityType.Article);
-      expect(component.toEntityType(component.EntityType.Article)).toBe(component.EntityType.Article);
+      expect(component.toEntityType(component.EntityType.Article)).toBe(
+        component.EntityType.Article
+      );
     });
 
     it('returns Journal for Journal enum or string', () => {
       expect(component.toEntityType('Journal')).toBe(component.EntityType.Journal);
-      expect(component.toEntityType(component.EntityType.Journal)).toBe(component.EntityType.Journal);
+      expect(component.toEntityType(component.EntityType.Journal)).toBe(
+        component.EntityType.Journal
+      );
     });
 
     it('defaults to Article for unknown values', () => {

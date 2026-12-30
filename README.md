@@ -51,6 +51,7 @@ Changes are pushed up to the '/dev-test/' S3 bucket when the feature branch CI p
 npm test          # unit tests (Karma/Jasmine)
 npm run test:ci   # headless CI-style test run
 npm run build     # production build to dist/
+npm run e2e       # Playwright E2E tests against a Primo view (see e2e/README.md)
 ```
 
 ### Where to start in the code
@@ -63,6 +64,7 @@ npm run build     # production build to dist/
 | Button logic           | `src/app/services/button-info.service.ts`              | Calls TI API and runs the display waterfall          |
 | Config flags           | `src/app/services/config.service.ts`                   | Reads add-on module parameters from Primo            |
 | Local proxy setup      | `proxy/`                                               | Primo proxy rules and customization overrides        |
+| E2E tests              | `e2e/`                                                 | Playwright tests run inside a real Primo NDE view    |
 
 For runtime troubleshooting, enable debug mode in the browser console (`window.__TI_NDE__.debug.enable()`). See [Debug mode](#debug-mode) below.
 
@@ -162,6 +164,20 @@ HostPage->>DebugApi: debug.enable()/disable() at runtime
 DebugApi->>App: notify subscribers (optional)
 App->>HostPage: console logs gated by debug state
 ```
+
+### Testing against the staging API
+
+For internal QA only; this isn't in the customer documentation. By default the add-on calls the production Third Iron API (`public-api.thirdiron.com`). To point a view at the staging API (`staging-public-api.thirdiron.com`), upload a config.json for that view in Alma with:
+
+```
+"apiEnvironment": "staging",
+"libraryId": "<staging library ID>",
+"apiKey": "<staging API key>"
+```
+
+Staging and production use different API keys, so change the library ID and API key along with `apiEnvironment`. In multi-campus mode, every campus's keys must be staging keys too. Any other value, or no `apiEnvironment` at all, means production.
+
+While a view uses staging, the add-on logs `[TI-NDE] Using the STAGING Third Iron API` to the browser console on every page load, whether or not debug mode is on. Use the LIBKEY_NDE test view for this, not the view the e2e tests run against.
 
 ### Sync the forked repo
 

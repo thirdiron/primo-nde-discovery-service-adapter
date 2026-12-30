@@ -113,6 +113,11 @@ export class SearchEntityService {
     return validation;
   };
 
+  /**
+   * Used only to check whether the record has an ISSN (shouldEnhanceCover, shouldEnhanceButtons,
+   * getEntityType). It returns the print ISSNs, falling back to the eISSNs only when there are none.
+   * API lookups use getIssns instead, which sends both, so a journal flagged under its eISSN is found.
+   */
   getIssn = (result: SearchEntity): string => {
     let issn = '';
 
@@ -153,6 +158,30 @@ export class SearchEntityService {
     const encoded = encodeURIComponent(issn);
     return encoded;
   };
+
+  /**
+   * Every print ISSN and eISSN on the record, hyphens removed, joined with commas for the journal
+   * search (`/search?issns=`), which matches each value against both print and electronic
+   * identifiers. Unlike getIssn, this includes the eISSNs when the record also has a print ISSN, so a
+   * journal flagged only under its eISSN is still found.
+   */
+  getIssns = (result: SearchEntity): string => {
+    const addata = result?.pnx?.addata;
+    const issns = [...this.issnValues(addata?.issn), ...this.issnValues(addata?.eissn)];
+    return encodeURIComponent([...new Set(issns)].join(','));
+  };
+
+  // Same rules as getIssn: when there are several values, only those in ####-#### form are kept.
+  private issnValues(values: string[] | undefined): string[] {
+    if (!values?.length) {
+      return [];
+    }
+    const kept =
+      values.length > 1
+        ? values.filter(issn => issn.length < 10 && /[\S]{4}\-[\S]{4}/.test(issn))
+        : [values[0]];
+    return kept.map(issn => issn?.trim().replace(/-/g, '')).filter(issn => !!issn);
+  }
 
   getDoi = (result: SearchEntity): string => {
     let doi = '';

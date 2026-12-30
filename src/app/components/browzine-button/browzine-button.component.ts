@@ -4,6 +4,7 @@ import { IconType } from 'src/app/shared/icon-type.enum';
 import { BaseButtonComponent } from '../base-button/base-button.component';
 import { TranslationService } from '../../services/translation.service';
 import { StackLink } from 'src/app/types/primoViewModel.types';
+import { applyLabelPrefix } from 'src/app/shared/label-prefix';
 import { StackedButtonComponent } from '../stacked-dropdown/components/stacked-button.component';
 
 @Component({
@@ -23,15 +24,19 @@ export class BrowzineButtonComponent {
     url: '',
     label: '',
   });
+  // Campus label prefix (multi-campus mode only), prepended to the visible label and aria-label.
+  labelPrefix = input<string>('');
 
   EntityType = EntityType;
   IconType = IconType;
 
   buttonText = signal<string>('');
+  // Translated button text with the campus prefix, if any.
+  displayText = computed(() => applyLabelPrefix(this.labelPrefix(), this.buttonText()));
 
   updatedLink = computed(() => {
     const originalLink = this.link();
-    const label = this.buttonText() || originalLink.label;
+    const label = applyLabelPrefix(this.labelPrefix(), this.buttonText() || originalLink.label);
     return {
       ...originalLink,
       label,

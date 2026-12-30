@@ -13,25 +13,31 @@
 
 @if (buttonsPhase === 'enhanced') {
   @if (viewModel$ | async; as viewModel) {
-    @if (displayInfo$ | async; as displayInfo) {
-      @if (hasThirdIronSourceItems) {
-        @if (viewOption !== ViewOptionType.NoStack && combinedLinks.length > 0) {
+    @if (hasThirdIronSourceItems) {
+      <!--
+        One row per campus, in campus order. Single-campus views have exactly one row with no label
+        prefix, so they render the same markup as before multi-campus support. Consolidated coverage
+        renders once, inside the last row.
+      -->
+      @for (row of campusRows; track row.campus.index; let last = $last) {
+        @if (viewOption !== ViewOptionType.NoStack && row.links.length > 0) {
           <!-- dealing with stack options -->
           <div class="ti-stack-options-container">
-            <stacked-dropdown [links]="combinedLinks"></stacked-dropdown>
+            <stacked-dropdown [links]="row.links" [labelPrefix]="row.labelPrefix"></stacked-dropdown>
             @if (
               viewOption === ViewOptionType.StackPlusBrowzine &&
-              displayInfo.showBrowzineButton &&
-              displayInfo.browzineUrl
+              row.displayInfo.showBrowzineButton &&
+              row.displayInfo.browzineUrl
             ) {
               <!-- for Stack + Browzine view option -->
               <custom-browzine-button
                 class="ti-browzine-button-with-stack"
-                [entityType]="displayInfo.entityType"
-                [url]="displayInfo.browzineUrl"
+                [entityType]="row.displayInfo.entityType"
+                [url]="row.displayInfo.browzineUrl"
+                [labelPrefix]="row.labelPrefix"
               ></custom-browzine-button>
             }
-            @if (viewModel.consolidatedCoverage) {
+            @if (last && viewModel.consolidatedCoverage) {
               <div class="ti-consolidated-coverage">
                 {{ viewModel.consolidatedCoverage }}
               </div>
@@ -40,30 +46,33 @@
         } @else {
           <!-- dealing with individual button options -->
           <span class="ti-no-stack-container">
-            @if (displayInfo.mainUrl !== '') {
+            @if (row.displayInfo.mainUrl !== '') {
               <main-button
                 class="ti-single-button"
-                [url]="displayInfo.mainUrl"
-                [buttonType]="displayInfo.mainButtonType"
+                [url]="row.displayInfo.mainUrl"
+                [buttonType]="row.displayInfo.mainButtonType"
+                [labelPrefix]="row.labelPrefix"
               ></main-button>
             }
-            @if (displayInfo.showSecondaryButton && displayInfo.secondaryUrl) {
+            @if (row.displayInfo.showSecondaryButton && row.displayInfo.secondaryUrl) {
               <article-link-button
                 class="ti-single-button"
-                [url]="displayInfo.secondaryUrl || ''"
+                [url]="row.displayInfo.secondaryUrl || ''"
+                [labelPrefix]="row.labelPrefix"
               ></article-link-button>
             }
-            @if (primoLinks.length > 0) {
-              <stacked-dropdown [links]="primoLinks"></stacked-dropdown>
+            @if (row.links.length > 0) {
+              <stacked-dropdown [links]="row.links" [labelPrefix]="row.labelPrefix"></stacked-dropdown>
             }
-            @if (displayInfo.showBrowzineButton && displayInfo.browzineUrl) {
+            @if (row.displayInfo.showBrowzineButton && row.displayInfo.browzineUrl) {
               <custom-browzine-button
                 class="ti-single-button"
-                [entityType]="displayInfo.entityType"
-                [url]="displayInfo.browzineUrl"
+                [entityType]="row.displayInfo.entityType"
+                [url]="row.displayInfo.browzineUrl"
+                [labelPrefix]="row.labelPrefix"
               ></custom-browzine-button>
             }
-            @if (viewModel.consolidatedCoverage) {
+            @if (last && viewModel.consolidatedCoverage) {
               <div class="ti-consolidated-coverage">
                 {{ viewModel.consolidatedCoverage }}
               </div>
