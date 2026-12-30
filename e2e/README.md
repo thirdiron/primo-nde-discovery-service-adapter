@@ -22,12 +22,27 @@ The e2e tests need Node 20.12 or newer, because the config reads `e2e/.env` with
 | Command                 | What it does                                                         |
 | ----------------------- | -------------------------------------------------------------------- |
 | `npm run e2e`           | Runs the suite headless                                              |
-| `npm run e2e:headed`    | Runs the suite with a visible browser                                |
+| `npm run e2e:headed`    | Runs the suite with a visible browser, slowed down (see below)       |
 | `npm run e2e:ui`        | Opens Playwright's UI mode for picking, watching and debugging tests |
 | `npm run e2e:report`    | Opens the HTML report from the last run                              |
 | `npm run e2e:typecheck` | Type-checks the E2E code                                             |
 | `npm run e2e:discover`  | Diagnostic: finds where Primo puts the add-on config (see below)     |
 | `npm run e2e:qase`      | Runs the suite headless and reports the results to Qase              |
+
+### Watching a test in slow motion
+
+Runs are headless and full speed by default. When `--headed` is on the command line, the config adds a 500 ms delay (Playwright's `slowMo`) before each action, so you can follow what the test does. For example, to run one spec:
+
+```bash
+QASE_MODE=off npx playwright test tests/full-regression/article-button-logic/article-button-logic.spec.ts --project=chromium --headed
+```
+
+- Set `SLOWMO=<ms>` to change the delay, e.g. `SLOWMO=1000 npm run e2e:headed`. It also works for runs that don't pass `--headed`: UI mode (`npm run e2e:ui`) and the VS Code "show browser" option. In those, nothing is slowed unless you set it.
+- `SLOWMO` must be a number of milliseconds, 0 or more. Anything else stops the run with an error.
+- `--headed` and `SLOWMO` only affect the `chromium` project, not the `discovery` diagnostic (`npm run e2e:discover`).
+- Headless runs, including CI, are never slowed unless `SLOWMO` is set.
+- A slowed run can get close to the 60-second test timeout. Add `--timeout=0` if it does.
+- Run from the repo root, add `--config=e2e/playwright.config.ts`. Without it, Playwright ignores `e2e/.env` and writes `test-results/` to the repo root.
 
 Failed tests keep a trace and a screenshot under `e2e/test-results/`. Open a trace with `npx playwright show-trace <path-to-trace.zip>`.
 
@@ -57,45 +72,16 @@ Tests run against whichever add-on build the Primo view loads. That's set by the
 
 ```
 e2e/
-  playwright.config.ts      Loads e2e/.env; "chromium" project runs tests/, "discovery" runs tools/
-  test-data/
-    addon-configs.ts        BASE_CONFIG, named SCENARIOS (complete configs, string values),
-                            and CAMPUSES / campusKeys() for multi-campus configs
-    article.ts              Third Iron article data, articleResponse()
-    journal.ts              Third Iron journal data, journalResponse(), COVER_URL
-  helpers/
-    test.ts                 `test` with the `addon` fixture; import test/expect from here
-    addon-locators.ts       Locators for the add-on's output (buttons, stacks, rows, cover), Primo's own
-                            elements, and LABELS patterns
-    goto-primo.ts           Opens Primo pages for the goto helpers; reloads when Primo returns no
-                            records
-    route-addon-config.ts   Swaps the config in Primo's response
-    third-iron-api.ts       Third Iron and Unpaywall API mocks, per library when needed, and blank
-                            pages for the fixtures' links
+  playwright.config.ts   Loads e2e/.env; "chromium" project runs tests/, "discovery" runs tools/
+  helpers/               The `addon` fixture, locators, page loading, config swap and API mocks
+  test-data/             Add-on configs, and Third Iron article and journal responses
   tests/
-    full-regression/        Mirrors the Qase PRIMONDE suite tree (Full Regression > Option 1 > ...),
-      option-1/             one lowercase kebab-case folder per suite
-        no-stack/
-          article-record/
-            article-record.spec.ts   viewOption "no-stack": format choice, PDF link disabled
-          article-status-signposting/
-            article-alerts.spec.ts   Retraction alert, varying article data as well as config
-        stack-plus-browzine-link/
-          article-record/
-            article-record.spec.ts   viewOption "stack-plus-browzine"
-          link-resolver-and-quick-links/
-            link-resolver-and-quick-links.spec.ts   Alma link resolver link, suppressed Quick Links
-      clicks-and-navigation/         Automation ReOrg > Clicks and navigation
-        clicks-and-navigation.spec.ts   NAV-01: Download PDF opens the PDF in a new tab
-      multi-campus/
-        multi-campus.spec.ts   One row per campus in config order, prefixes, config fallbacks, max-wait (MC-01 to MC-11)
-      primo-host-integration/        Automation ReOrg > Primo host integration
-        search-results.spec.ts       HOST-06 to HOST-08: each record's own buttons on search results and
-                                     after stepping between full records, clicks on the results list
-    smoke.spec.ts           Alma config and live data, no swap or mocks
-  tools/
-    find-config-request.spec.ts  Discovery diagnostic
+    smoke.spec.ts        Alma config and live data, no swap or mocks
+    full-regression/     Everything else, one folder per Qase suite
+  tools/                 Discovery diagnostic (`npm run e2e:discover`)
 ```
+
+Folders under `full-regression/` mirror the Qase PRIMONDE suite tree, in lowercase kebab-case, leaving out its "Automation ReOrg" level. Each test has a `QaseID` annotation that links it to its Qase case, so to find the test for a case, search for its ID.
 
 ## Glossary
 

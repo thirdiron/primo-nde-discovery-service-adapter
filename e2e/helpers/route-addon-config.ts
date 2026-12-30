@@ -5,8 +5,13 @@ import type { AddonConfig } from '../test-data/addon-configs';
 // `properties` holds the config.json values and `url` the add-on build to load.
 // Confirmed on an Ex Libris sandbox, November 2026. If a Primo release moves it, run
 // `npm run e2e:discover` to find the new location.
-const CONFIG_REQUEST = /\/primaws\/rest\/pub\/configuration\/vid\//;
-const ADDON_NAME = 'LibKey';
+export const CONFIG_REQUEST = /\/primaws\/rest\/pub\/configuration\/vid\//;
+export const ADDON_NAME = 'LibKey';
+
+/** The failure message for when `missing`, e.g. `ndeAddons.LibKey`, isn't in Primo's response. */
+export const configMovedMessage = (missing: string, url: string) =>
+  `${missing} missing from ${url}. Primo may have moved the add-on config. ` +
+  'Run `npm run e2e:discover` to find it.';
 
 export type RouteOptions = {
   /** Load this add-on build instead of the one configured in Alma (e.g. a feature deploy). */
@@ -24,10 +29,7 @@ export async function routeAddonConfig(page: Page, config: AddonConfig, opts: Ro
     const body = await response.json();
     const addon = body?.ndeAddons?.[ADDON_NAME];
     if (!addon) {
-      throw new Error(
-        `ndeAddons.${ADDON_NAME} missing from ${route.request().url()}. ` +
-          'Has Primo changed the response format? Run `npm run e2e:discover`.'
-      );
+      throw new Error(configMovedMessage(`ndeAddons.${ADDON_NAME}`, route.request().url()));
     }
     addon.properties = { ...config };
     if (opts.addonUrl) addon.url = opts.addonUrl;
