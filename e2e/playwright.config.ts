@@ -40,6 +40,11 @@ export default defineConfig({
   expect: { timeout: 15_000 },
   forbidOnly: isCI,
   retries: isCI ? 1 : 0,
+  // Playwright picks a worker count from the CPUs it sees, and a CI container can report the
+  // host's CPUs rather than its own share. The CircleCI container has 2.
+  workers: isCI ? 2 : undefined,
+  // End a stuck CI run while Playwright can still write the report and complete the Qase run.
+  globalTimeout: isCI ? 30 * 60_000 : 0,
   reporter: [
     ['list'],
     ['html', { open: 'never', outputFolder: 'playwright-report' }],

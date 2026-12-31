@@ -245,6 +245,10 @@ Release Notes Generator
 
 - `RENOGEN_GITHUB_OAUTH_TOKEN` : value stored in keepass
 
+Nightly E2E tests
+
+- `E2E_RECORD_URL`, `E2E_JOURNAL_RECORD_URL`, `E2E_SEARCH_URL` and `QASE_PLAYWRIGHT_PRIMO_API_TOKEN` : see [Running in CI](e2e/README.md#running-in-ci)
+
 ### CircleCI deployment targets
 
 The CircleCI workflow in `.circleci/config.yml` deploys build artifacts to different S3 prefixes based on branch name:
@@ -252,6 +256,8 @@ The CircleCI workflow in `.circleci/config.yml` deploys build artifacts to diffe
 - `feature/*` branches run `deploy-to-dev-test` and sync to `s3://$AWS_BUCKET/primo-nde/dev-test`
 - `develop` runs `deploy-to-staging` and syncs to `s3://$AWS_BUCKET/primo-nde/staging`
 - `main` runs `deploy-to-production` and syncs to `s3://$AWS_BUCKET/primo-nde/production`
+
+Scheduled pipelines, and pipelines started with the `run-e2e` parameter, run only the E2E tests and don't deploy.
 
 For feature-branch testing, configure your Add-on URL to point at the `dev-test` path while validating branch changes.
 
