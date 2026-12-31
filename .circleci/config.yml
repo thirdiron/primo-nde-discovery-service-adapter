@@ -5,6 +5,19 @@ orbs:
   aws-cli: circleci/aws-cli@5.4.1
   slack: circleci/slack@6.1.3
 
+parameters:
+  run-e2e:
+    description: Run only the e2e tests, without building or deploying (see e2e/README.md)
+    type: boolean
+    default: false
+
+# True for the nightly schedule, and for a pipeline started by hand with run-e2e. These pipelines run
+# the e2e workflow and skip build-test-deploy; every other pipeline does the opposite.
+e2e-pipeline: &e2e-pipeline
+  or:
+    - << pipeline.parameters.run-e2e >>
+    - equal: [schedule, << pipeline.trigger.type >>]
+
 settings: &settings
   shell: /bin/bash --login
   docker:
@@ -216,6 +229,55 @@ jobs:
               ]
             }
 
+  e2e:
+    <<: *settings
+    steps:
+      - checkout
+      - restore_cache:
+          <<: *package-cache
+      - run:
+          name: Install project dependencies
+          command: |
+            npm ci --loglevel verbose
+      - run:
+          name: Install Chromium
+          command: |
+            npm run e2e:install-browsers -- --with-deps
+      - run:
+          name: Run e2e tests and report to Qase
+          environment:
+            TRIGGER_TYPE: << pipeline.trigger.type >>
+          command: |
+            if [ "$TRIGGER_TYPE" = "schedule" ]; then label="Nightly"; else label="On-demand"; fi
+            export QASE_TESTOPS_RUN_TITLE="$label E2E run: $CIRCLE_BRANCH, $(date -u +%Y-%m-%d)"
+            export QASE_TESTOPS_RUN_DESCRIPTION="CircleCI job: $CIRCLE_BUILD_URL"
+            npm run e2e:qase
+      - store_artifacts:
+          path: e2e/playwright-report
+          destination: playwright-report
+      - store_artifacts:
+          path: e2e/test-results
+          destination: test-results
+      - when:
+          condition:
+            equal: [schedule, << pipeline.trigger.type >>]
+          steps:
+            - slack/notify:
+                channel: 'C08JKLJ4RBN'
+                event: fail
+                custom: |
+                  {
+                    "blocks": [
+                      {
+                        "type": "section",
+                        "text": {
+                          "type": "mrkdwn",
+                          "text": ":performing_arts: :rotating_light: Primo NDE nightly E2E run failed\nCI Pipeline: <https://circleci.com/workflow-run/${CIRCLE_WORKFLOW_ID}|Workflow>"
+                        }
+                      }
+                    ]
+                  }
+
   renogen:
     docker:
       - image: cimg/node:18.16.1
@@ -241,7 +303,14 @@ jobs:
           command: DEPLOY_BRANCH_NAME='main' npm run start -- primo-nde-discovery-service-adapter
 
 workflows:
+  e2e:
+    when: *e2e-pipeline
+    jobs:
+      - e2e:
+          context: slack-secrets
+
   build-test-deploy:
+    unless: *e2e-pipeline
     jobs:
       # - deploy-hotfix:
       #     requires:

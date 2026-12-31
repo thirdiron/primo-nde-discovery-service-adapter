@@ -54,6 +54,41 @@ The goto helpers check that response and, when it's empty, wait and reload, up t
 
 Only this case is retried. Playwright's own `retries` setting is unchanged, so other failures still fail on the first try.
 
+## Running in CI
+
+CircleCI runs the suite on `develop` every night at 10:00 UTC (it can start up to 10 minutes late) and reports the results to the PRIMONDE project in Qase. The `e2e` workflow in `.circleci/config.yml` does this. It's separate from `build-test-deploy`, so an e2e run never builds or deploys, and a failed one doesn't block a deploy.
+
+The nightly run tests the add-on build that the sandbox view loads (`/staging`), with the tests from `develop`.
+
+- **Schedule:** it's a schedule trigger in the CircleCI project settings, not in the config file. Change the time there.
+- **Results:** the job's Artifacts tab has the HTML report (`playwright-report/index.html`) and `test-results/`, which holds a trace and a screenshot for each failed test. A run where every test passes has no traces. The Qase run is named "Nightly E2E run" or "On-demand E2E run", and its description links to the CircleCI job.
+- **Failures:** a failed nightly run posts to the Slack channel that gets the deploy messages. On-demand runs don't post.
+- **CI settings:** when `CI` is set, `playwright.config.ts` retries a failed test once, uses 2 workers, and stops the run after 30 minutes.
+
+### Running it on demand
+
+To rerun a nightly run, open its workflow in CircleCI and choose "Rerun workflow from start". To start a new run, on any branch that has the `e2e` workflow:
+
+1. In CircleCI, open this project's pipelines and select **Trigger Pipeline**.
+2. Pick the branch.
+3. Add a boolean parameter named `run-e2e`, set to `true`. Without it, the pipeline runs `build-test-deploy` instead, which deploys.
+4. Select **Run Pipeline**.
+
+The branch decides which tests run, not which add-on build they test. That's still the build the view loads.
+
+### CI variables
+
+`e2e/.env` isn't used in CI. These are environment variables in the CircleCI project settings:
+
+| Variable                          | Value                                                     |
+| --------------------------------- | --------------------------------------------------------- |
+| `E2E_RECORD_URL`                  | Same as in `.env.example`, without the surrounding quotes |
+| `E2E_JOURNAL_RECORD_URL`          | Same as in `.env.example`, without the surrounding quotes |
+| `E2E_SEARCH_URL`                  | Same as in `.env.example`, without the surrounding quotes |
+| `QASE_PLAYWRIGHT_PRIMO_API_TOKEN` | The Qase API token, stored in the password manager        |
+
+The Slack message uses the `slack-secrets` context, like the deploy jobs.
+
 ## How it works
 
 The add-on gets its config from Alma by this path:
@@ -184,4 +219,3 @@ If the parameters stop arriving as JSON, response swapping can't work. The fallb
 
 - Expression of concern, problematic journal, Unpaywall, document delivery and link resolver scenarios
 - Journal cover cases (COV). The harness supports them through `COVER_URL`, `addon.coverImage` and `addon.primoRecordImage`.
-- Running in CI. The suite needs network access to a Primo sandbox view and `E2E_RECORD_URL`, `E2E_JOURNAL_RECORD_URL` and `E2E_SEARCH_URL` secrets.
